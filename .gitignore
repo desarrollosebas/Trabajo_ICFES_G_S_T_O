@@ -1,0 +1,17 @@
+# Base original del ICFES demasiado grande para GitHub (> 100 MiB)
+datos/originales/icfes.RData
+
+# Archivos temporales y personales de R, Positron y Quarto
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+.positron/
+.quarto/
+*_files/
+
+# Archivos temporales de Excel y sistema operativo
+~$*.xlsx
+~$*.xls
+Thumbs.db
+.DS_Store
