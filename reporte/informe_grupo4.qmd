@@ -1,0 +1,522 @@
+---
+title: "Análisis descriptivo y exploratorio de pruebas Saber 11 y desempeño fiscal"
+subtitle: "Grupo 4: Santander (68) y Norte de Santander (54) – Saber 11 (2018) e IDF (2016–2018)"
+author:
+  - "Juan Sebastian Raigosa Gil"
+  - "Thomas Ortiz Taborda"
+  - "Dilan Steven Matute Ospina"
+  - "Sebastian Vanegas Sanchez"
+date: today
+lang: es
+format:
+  pdf:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    colorlinks: true
+    code-overflow: wrap
+    include-in-header:
+      text: |
+        \usepackage{booktabs}
+        \usepackage{longtable}
+        \usepackage{float}
+        \usepackage{etoolbox}
+        \AtBeginEnvironment{tabular}{\small}
+        \AtBeginEnvironment{longtable}{\small}
+        \setlength{\tabcolsep}{4.5pt}
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Introducción y alcance del proyecto
+
+Este documento reúne paso a paso todo el flujo en **R** para construir, depurar, integrar y analizar de forma descriptiva y exploratoria la relación municipal entre el **Índice de Desempeño Fiscal (IDF)** del Departamento Nacional de Planeación (DNP) y los resultados de la prueba **Saber 11** del ICFES.
+
+* **Grupo asignado:** Grupo 4 — **Santander** (`68`) y **Norte de Santander** (`54`).
+* **Año de referencia Saber 11:** **2018** (último dígito de `7 + 3 + 0 + 4 = 14` → `4 = 2018`).
+* **Vigencias fiscales (IDF):** **2018** (contemporáneo), **2017** (rezago de 1 año) y **2016** (rezago de 2 años).
+
+---
+
+# Configuración inicial y paquetes
+
+Activamos únicamente los paquetes necesarios y comprobamos con `here()` que las rutas partan desde la raíz del proyecto donde se ubica el archivo `.here`.
+
+```{r}
+#| label: setup
+library(here)
+library(dplyr)
+library(readxl)
+library(tidyr)
+library(knitr)
+
+# Verificar la carpeta raíz del proyecto
+here()
+```
+
+---
+
+# Extracción del subconjunto ICFES (Etapa 3)
+
+La base completa `datos/originales/icfes.RData` contiene `7.109.704` registros y `51` columnas (aproximadamente `3,2 GB` en memoria RAM). Para que el proyecto sea liviano, rápido y reproducible para los cuatro integrantes sin recargar 7 millones de filas cada vez que se compila este informe, este primer bloque deja documentada la extracción del subconjunto de **2018** para colegios ubicados en **Santander (`68`)** y **Norte de Santander (`54`)**, excluyendo por privacidad `ESTU_FECHANACIMIENTO` y `ESTU_TIPODOCUMENTO`, y guardando el resultado en `datos/procesados/icfes_grupo4_2018.rds`.
+
+> **Nota técnica:** Este bloque tiene `#| eval: false` para que no vuelva a leer `icfes.RData` en cada compilación del PDF una vez ya generado el archivo `.rds`.
+
+```{r}
+#| label: extraccion-icfes
+#| eval: false
+
+# 1. Crear un espacio aparte en memoria para no sobrescribir objetos
+entorno_icfes <- new.env()
+
+# 2. Cargar la base completa dentro de ese entorno
+load(here("datos", "originales", "icfes.RData"), envir = entorno_icfes)
+icfes_completa <- entorno_icfes$icfes
+rm(entorno_icfes)
+
+# 3. Filtrar año 2018 y departamentos 54 (Norte de Santander) y 68 (Santander)
+icfes_2018 <- filter(
+  icfes_completa,
+  !is.na(PERIODO),
+  substr(PERIODO, 1, 4) == "2018",
+  COLE_COD_DEPTO_UBICACION %in% c("54", "68")
+)
+
+# 4. Quitar datos personales innecesarios conservando el consecutivo anónimo
+icfes_2018_guardar <- select(
+  icfes_2018,
+  -ESTU_FECHANACIMIENTO, -ESTU_TIPODOCUMENTO
+)
+
+# 5. Liberar memoria de la base completa
+rm(icfes_completa, icfes_2018)
+gc()
+
+# 6. Guardar el subconjunto liviano (conservando duplicados y faltantes)
+saveRDS(
+  icfes_2018_guardar,
+  file = here("datos", "procesados", "icfes_grupo4_2018.rds")
+)
+```
+
+---
+
+# Calidad y depuración de los datos (Etapa 4)
+
+## Diagnóstico inicial de cobertura en Saber 11 (2018)
+
+Tanto en `icfes.RData` como en la fuente oficial `datos.gov.co` (`kgxf-xxbe`, *Resultados únicos Saber 11*), para el año **2018** únicamente figura el periodo `20181` (`32.348` registros nacionales; falta `20182`/`20184`). En consecuencia, para Santander y Norte de Santander aparecen `572` registros iniciales distribuidos en **10 municipios** de los 127 existentes en ambos departamentos.
+
+```{r}
+#| label: cargar-subconjunto-icfes
+
+# Leer el subconjunto liviano guardado en formato .rds
+icfes_bruto <- readRDS(here("datos", "procesados", "icfes_grupo4_2018.rds"))
+
+# Convertir puntajes de texto (chr) a número (numeric)
+icfes_bruto$PUNT_GLOBAL <- as.numeric(icfes_bruto$PUNT_GLOBAL)
+icfes_bruto$PUNT_LECTURA_CRITICA <- as.numeric(icfes_bruto$PUNT_LECTURA_CRITICA)
+icfes_bruto$PUNT_MATEMATICAS <- as.numeric(icfes_bruto$PUNT_MATEMATICAS)
+icfes_bruto$PUNT_C_NATURALES <- as.numeric(icfes_bruto$PUNT_C_NATURALES)
+icfes_bruto$PUNT_SOCIALES_CIUDADANAS <- as.numeric(
+  icfes_bruto$PUNT_SOCIALES_CIUDADANAS
+)
+icfes_bruto$PUNT_INGLES <- as.numeric(icfes_bruto$PUNT_INGLES)
+
+nrow(icfes_bruto)
+```
+
+## Reporte de duplicados y efecto en estudiantes y medias municipales
+
+Verificamos primero cuántos registros están exactamente repetidos y luego comparamos los conteos y promedios municipales de `PUNT_GLOBAL` **antes** y **después** de eliminar duplicados.
+
+```{r}
+#| label: diagnostico-duplicados
+
+# Identificar duplicados exactos y por identificador del examen
+n_dup_filas <- sum(duplicated(icfes_bruto))
+n_dup_id <- sum(duplicated(icfes_bruto$ESTU_CONSECUTIVO))
+
+cat("Filas exactamente duplicadas:", n_dup_filas, "\n")
+cat("ESTU_CONSECUTIVO duplicados:", n_dup_id, "\n")
+
+# Eliminar duplicados exactos
+icfes_depurado <- icfes_bruto[!duplicated(icfes_bruto), ]
+
+# Calcular resumen municipal ANTES de quitar duplicados
+resumen_con_dup <- summarise(
+  group_by(icfes_bruto, COLE_COD_MCPIO_UBICACION, COLE_MCPIO_UBICACION),
+  n_con_dup = n(),
+  media_con_dup = mean(PUNT_GLOBAL, na.rm = TRUE),
+  .groups = "drop"
+)
+
+# Calcular resumen municipal DESPUÉS de quitar duplicados
+resumen_sin_dup <- summarise(
+  group_by(icfes_depurado, COLE_COD_MCPIO_UBICACION, COLE_MCPIO_UBICACION),
+  n_sin_dup = n(),
+  media_sin_dup = mean(PUNT_GLOBAL, na.rm = TRUE),
+  .groups = "drop"
+)
+
+# Unir ambas tablas para medir el impacto exacto
+efecto_duplicados <- left_join(
+  resumen_con_dup,
+  resumen_sin_dup,
+  by = c("COLE_COD_MCPIO_UBICACION", "COLE_MCPIO_UBICACION")
+)
+
+efecto_duplicados$duplicados_eliminados <-
+  efecto_duplicados$n_con_dup - efecto_duplicados$n_sin_dup
+
+efecto_duplicados$diferencia_media <-
+  round(efecto_duplicados$media_sin_dup - efecto_duplicados$media_con_dup, 2)
+
+efecto_duplicados$media_con_dup <- round(efecto_duplicados$media_con_dup, 2)
+efecto_duplicados$media_sin_dup <- round(efecto_duplicados$media_sin_dup, 2)
+
+kable(
+  efecto_duplicados,
+  format = "latex",
+  booktabs = TRUE,
+  position = "H",
+  col.names = c(
+    "Código", "Municipio", "Est. (bruto)",
+    "Media (bruto)", "Est. (dep.)",
+    "Media (dep.)", "Dup.", "Dif. media"
+  ),
+  caption = "Efecto de los duplicados en estudiantes y media del puntaje global"
+)
+```
+
+**Interpretación:** Se identificaron `114` registros exactamente duplicados (`572` filas iniciales frente a `458` estudiantes únicos). En **Betulia** todos los estudiantes estaban duplicados por igual (`22` → `11`), por lo que la media no cambió (`177.45`), aunque su tamaño estaba inflado al doble. En cambio, en **Floridablanca** los `103` duplicados correspondían a tres colegios privados de muy alto puntaje; al eliminarlos, el municipio pasa de `256` a `153` estudiantes y su media municipal desciende en **`19.48` puntos** (de `355.13` a `335.65`). Si no se depuraran, se sobrerrepresentarían esos colegios y se distorsionarían tanto la media como las ponderaciones por tamaño.
+
+## Tabla de datos faltantes antes de agregar
+
+Calculamos los valores faltantes (`NA`) sobre los `572` registros originales y sobre los `458` registros únicos ya depurados, seleccionando las variables principales del análisis y del contexto socioeconómico.
+
+```{r}
+#| label: tabla-faltantes-antes
+
+variables_auditoria <- c(
+  "PERIODO", "ESTU_CONSECUTIVO", "ESTU_ESTADOINVESTIGACION",
+  "COLE_COD_DEPTO_UBICACION", "COLE_COD_MCPIO_UBICACION",
+  "COLE_NATURALEZA", "COLE_AREA_UBICACION",
+  "COLE_BILINGUE", "COLE_CARACTER",
+  "PUNT_GLOBAL", "PUNT_LECTURA_CRITICA", "PUNT_MATEMATICAS",
+  "PUNT_C_NATURALES", "PUNT_SOCIALES_CIUDADANAS", "PUNT_INGLES",
+  "FAMI_ESTRATOVIVIENDA", "FAMI_EDUCACIONMADRE", "FAMI_EDUCACIONPADRE",
+  "FAMI_TIENEINTERNET", "FAMI_TIENECOMPUTADOR"
+)
+
+na_bruto <- colSums(is.na(icfes_bruto[, variables_auditoria]))
+na_depurado <- colSums(is.na(icfes_depurado[, variables_auditoria]))
+
+tabla_faltantes_antes <- data.frame(
+  Variable = variables_auditoria,
+  N_bruto = nrow(icfes_bruto),
+  NA_bruto = as.integer(na_bruto),
+  Pct_NA_bruto = round(100 * as.numeric(na_bruto) / nrow(icfes_bruto), 2),
+  N_depurado = nrow(icfes_depurado),
+  NA_depurado = as.integer(na_depurado),
+  Pct_NA_depurado = round(100 * as.numeric(na_depurado) / nrow(icfes_depurado), 2)
+)
+
+kable(
+  tabla_faltantes_antes,
+  format = "latex",
+  booktabs = TRUE,
+  longtable = TRUE,
+  row.names = FALSE,
+  col.names = c(
+    "Variable", "N bruto", "NA bruto", "% bruto",
+    "N dep.", "NA dep.", "% dep."
+  ),
+  caption = "Valores faltantes antes de agregar (antes y después de depurar)"
+)
+```
+
+**Interpretación:** Las variables clave del análisis (`PERIODO`, identificador `ESTU_CONSECUTIVO`, códigos geográficos, naturaleza/área del colegio y los seis puntajes de Saber 11) presentan **`0` valores faltantes** tanto antes como después de eliminar duplicados. Los `NA` se concentran exclusivamente en `COLE_BILINGUE` (`37.99%` tras depurar), `COLE_CARACTER` (`15.50%`) y las variables socioeconómicas familiares (`FAMI_*`, entre `5.02%` y `8.30%`). Por tanto, no es necesario eliminar registros completos por faltantes.
+
+> **Nota sobre `ESTU_ESTADOINVESTIGACION`:** De los `458` registros únicos, `448` figuran como `"PUBLICAR"`, `8` como `"PRESENTE CON LECTURA TARDIA"` y `2` como `"VALIDEZ OFICINA JURÍDICA"`. Todos cuentan con puntajes válidos calculados (`0` `NA`), por lo que se conservan los `458` registros en la base individual depurada.
+
+## Importación, limpieza y coherencia de las bases fiscales del DNP (2016–2018)
+
+Los anexos oficiales del DNP tienen 7 filas de encabezados institucionales antes del nombre de las columnas (`skip = 7`) y filas de notas metodológicas al pie donde `Código` es `NA`. Además, en `Ciudades Capitales` los municipios no capitales aparecen registrados con un guion `"-"`, el cual transformamos explícitamente en `"No"` (y `"si"` en `"Sí"`).
+
+```{r}
+#| label: cargar-limpiar-idf
+
+# Función sencilla para leer y estandarizar cada vigencia del IDF
+leer_idf_anio <- function(nombre_archivo, nombre_hoja, anio, col_depto) {
+  ruta <- here("datos", "originales", nombre_archivo)
+  crudo <- read_excel(ruta, sheet = nombre_hoja, skip = 7, col_types = "text")
+
+  # Quitar notas al pie (Código NA) y filtrar Santander (68) y Norte (54)
+  limpio <- filter(
+    crudo,
+    !is.na(`Código`),
+    substr(`Código`, 1, 2) %in% c("54", "68")
+  )
+
+  # Nombres largos originales de las columnas en el Excel del DNP
+  c_autofin <- "1/ Autofinanciación de los gastos de funcionamiento"
+  c_deuda <- "2/ Respaldo del servicio de la deuda"
+  c_dep <- "3/ Dependencia de las transferencias de la Nación y las Regalías"
+  c_propios <- "4/ Generación de recursos propios"
+  c_inv <- "5/ Magnitud de la inversión"
+  c_ahorro <- "6/ Capacidad de ahorro"
+
+  # Seleccionar y renombrar de manera uniforme las variables relevantes
+  tabla <- data.frame(
+    anio = anio,
+    codigo_dane = as.character(limpio[["Código"]]),
+    cod_depto = substr(as.character(limpio[["Código"]]), 1, 2),
+    depto_dnp = as.character(limpio[[col_depto]]),
+    mcpio_dnp = as.character(limpio[["Municipio"]]),
+    autofin_func = as.numeric(limpio[[c_autofin]]),
+    resp_deuda = as.numeric(limpio[[c_deuda]]),
+    dep_transf = as.numeric(limpio[[c_dep]]),
+    gen_rec_propios = as.numeric(limpio[[c_propios]]),
+    mag_inversion = as.numeric(limpio[[c_inv]]),
+    cap_ahorro = as.numeric(limpio[[c_ahorro]]),
+    idf = as.numeric(limpio[["Indicador de desempeño Fiscal 7/"]]),
+    rango_idf = as.character(limpio[["Rango Clasificación"]]),
+    cat_ley617 = as.character(limpio[["Categoría Ley 617 de 2000"]]),
+    ciudad_capital = ifelse(limpio[["Ciudades Capitales"]] == "si", "Sí", "No"),
+    stringsAsFactors = FALSE
+  )
+
+  return(tabla)
+}
+
+idf_2016 <- leer_idf_anio(
+  "Anexos_Desempeno_Fiscal_2016_22012018.xlsx",
+  "Municipios 2016", 2016, "Dpto"
+)
+idf_2017 <- leer_idf_anio(
+  "Anexos_Desempeno_Fiscal_2017_v2.xlsx",
+  "Municipios 2017", 2017, "Departamento"
+)
+idf_2018 <- leer_idf_anio(
+  "Anexos_Desempeno_Fiscal_2018.xlsx",
+  "Municipios 2018", 2018, "Departamento"
+)
+
+# Añadir Sistema de Ciudades disponible en 2018
+crudo_2018 <- read_excel(
+  here("datos", "originales", "Anexos_Desempeno_Fiscal_2018.xlsx"),
+  sheet = "Municipios 2018", skip = 7, col_types = "text"
+)
+crudo_2018 <- filter(
+  crudo_2018,
+  !is.na(`Código`),
+  substr(`Código`, 1, 2) %in% c("54", "68")
+)
+idf_2018$sistema_ciudades <- as.character(crudo_2018[["Sistema de Ciudades"]])
+
+# Verificar unicidad municipio-año y faltantes en cada vigencia
+cat("2016 - Municipios:", nrow(idf_2016),
+    "| Duplicados:", sum(duplicated(idf_2016$codigo_dane)), "\n")
+cat("2017 - Municipios:", nrow(idf_2017),
+    "| Duplicados:", sum(duplicated(idf_2017$codigo_dane)), "\n")
+cat("2018 - Municipios:", nrow(idf_2018),
+    "| Duplicados:", sum(duplicated(idf_2018$codigo_dane)), "\n")
+cat("Faltantes en idf_2018:", sum(is.na(idf_2018$idf)), "\n")
+```
+
+## Coherencia de nombres y códigos DIVIPOLA
+
+Comprobamos dos riesgos clásicos de las uniones por nombre: (1) el mismo código DIVIPOLA escrito de forma distinta entre ICFES y DNP (tildes, mayúsculas o preposición `"DE"`), y (2) dos municipios distintos con exactamente el mismo nombre dentro de nuestro subconjunto.
+
+```{r}
+#| label: coherencia-divipola
+
+# 1. Mismo código con distinto nombre entre ICFES y DNP
+nombres_icfes <- unique(icfes_depurado[, c(
+  "COLE_COD_DEPTO_UBICACION", "COLE_DEPTO_UBICACION",
+  "COLE_COD_MCPIO_UBICACION", "COLE_MCPIO_UBICACION"
+)])
+
+nombres_dnp <- idf_2018[, c("codigo_dane", "depto_dnp", "mcpio_dnp")]
+
+comparacion_nombres <- left_join(
+  nombres_icfes,
+  nombres_dnp,
+  by = c("COLE_COD_MCPIO_UBICACION" = "codigo_dane")
+)
+
+kable(
+  comparacion_nombres,
+  format = "latex",
+  booktabs = TRUE,
+  position = "H",
+  col.names = c(
+    "Depto.", "Depto (ICFES)", "DIVIPOLA",
+    "Mpio. (ICFES)", "Depto (DNP)", "Mpio. (DNP)"
+  ),
+  caption = "Comparación de nombres para un mismo código DIVIPOLA entre ICFES y DNP"
+)
+
+# 2. Mismo nombre con distinto código en DNP 2018 (homónimos)
+homonimos_dnp <- filter(
+  idf_2018,
+  duplicated(mcpio_dnp) | duplicated(mcpio_dnp, fromLast = TRUE)
+)
+
+kable(
+  homonimos_dnp[, c("codigo_dane", "depto_dnp", "mcpio_dnp")],
+  format = "latex",
+  booktabs = TRUE,
+  position = "H",
+  col.names = c("Código DIVIPOLA", "Departamento", "Municipio"),
+  caption = "Municipios homónimos (mismo nombre y distinto código DIVIPOLA) en el DNP"
+)
+```
+
+**Interpretación:** Se verificaron las dos inconsistencias clásicas al integrar fuentes territoriales: (1) un mismo código con distinta escritura entre ICFES y DNP (tildes en `CÚCUTA`/`Cucuta`, `GALÁN`/`Galan`, `GIRÓN`/`Giron`, mayúsculas y `NORTE SANTANDER` frente a `Norte De Santander`), y (2) un mismo nombre con distinto código DIVIPOLA dentro de nuestro bloque (`El Carmen` en `54245` Norte de Santander y `68235` Santander). Esto justifica realizar todas las uniones exclusivamente mediante el código DIVIPOLA de cinco dígitos.
+
+---
+
+# Agregación e integración de bases (Etapa 5)
+
+## Agregación de Saber 11 a nivel municipal (2018)
+
+Calculamos cada promedio municipal directamente a partir de los `458` puntajes individuales válidos depurados, sin promediar promedios escolares.
+
+```{r}
+#| label: agregacion-saber11
+
+saber11_mcpio_2018 <- summarise(
+  group_by(
+    icfes_depurado,
+    COLE_COD_MCPIO_UBICACION,
+    COLE_COD_DEPTO_UBICACION
+  ),
+  n_estudiantes = n(),
+  n_punt_global_validos = sum(!is.na(PUNT_GLOBAL)),
+  n_colegios = length(unique(COLE_CODIGO_ICFES)),
+  media_punt_global = mean(PUNT_GLOBAL, na.rm = TRUE),
+  media_lectura_critica = mean(PUNT_LECTURA_CRITICA, na.rm = TRUE),
+  media_matematicas = mean(PUNT_MATEMATICAS, na.rm = TRUE),
+  media_c_naturales = mean(PUNT_C_NATURALES, na.rm = TRUE),
+  media_sociales_ciudadanas = mean(PUNT_SOCIALES_CIUDADANAS, na.rm = TRUE),
+  media_ingles = mean(PUNT_INGLES, na.rm = TRUE),
+  .groups = "drop"
+)
+
+# Renombrar claves para la unión
+saber11_mcpio_2018 <- rename(
+  saber11_mcpio_2018,
+  codigo_dane = COLE_COD_MCPIO_UBICACION,
+  cod_depto = COLE_COD_DEPTO_UBICACION
+)
+
+cat("Municipios en Saber 11 agregado:", nrow(saber11_mcpio_2018), "\n")
+cat("Total estudiantes sumados:", sum(saber11_mcpio_2018$n_estudiantes), "\n")
+cat("Faltantes después de agregar:", sum(is.na(saber11_mcpio_2018)), "\n")
+```
+
+## Integración con el IDF (2018, 2017 y 2016) y auditoría de uniones
+
+Construimos dos estructuras complementarias:
+1. `idf_santanderes_2016_2018`: tabla fiscal en formato **municipio–año** (`381` filas = `127` municipios × `3` años).
+2. `base_integrada_2018`: tabla municipal de **2018** con el IDF contemporáneo (`2018`), sus 6 componentes, los rezagos de un año (`2017`) y dos años (`2016`), y los promedios agregados de Saber 11 (`2018`).
+
+Usamos `left_join()` partiendo de los `127` municipios del DNP para **no ocultar silenciosamente** los `117` municipios que quedaron sin registros en `20181`, y creamos la columna `tiene_saber11` para identificar los `10` municipios con ambas fuentes completas.
+
+```{r}
+#| label: integracion-bases
+
+# 1. Base fiscal larga (municipio-año: 2016, 2017 y 2018)
+idf_santanderes_2016_2018 <- bind_rows(
+  idf_2016,
+  idf_2017,
+  select(idf_2018, -sistema_ciudades)
+)
+
+# 2. Preparar rezagos 2017 y 2016 como columnas para la base 2018
+idf_2017_rezago <- select(
+  idf_2017, codigo_dane, idf_2017 = idf, rango_idf_2017 = rango_idf
+)
+idf_2016_rezago <- select(
+  idf_2016, codigo_dane, idf_2016 = idf, rango_idf_2016 = rango_idf
+)
+
+base_fiscal_2018 <- rename(idf_2018, idf_2018 = idf, rango_idf_2018 = rango_idf)
+base_fiscal_2018 <- left_join(base_fiscal_2018, idf_2017_rezago, by = "codigo_dane")
+base_fiscal_2018 <- left_join(base_fiscal_2018, idf_2016_rezago, by = "codigo_dane")
+
+# 3. Auditoría de correspondencia antes de unir con Saber 11
+solo_icfes <- anti_join(saber11_mcpio_2018, base_fiscal_2018, by = "codigo_dane")
+solo_dnp <- anti_join(base_fiscal_2018, saber11_mcpio_2018, by = "codigo_dane")
+ambas <- inner_join(
+  base_fiscal_2018, saber11_mcpio_2018, by = c("codigo_dane", "cod_depto")
+)
+
+cat("Municipios en ambos (ICFES + DNP):", nrow(ambas), "\n")
+cat("Municipios solo en ICFES (sin DNP):", nrow(solo_icfes), "\n")
+cat("Municipios solo en DNP (sin Saber 11 20181):", nrow(solo_dnp), "\n")
+
+# 4. Unión completa (left_join conservando los 127 municipios oficiales)
+base_integrada_2018 <- left_join(
+  base_fiscal_2018,
+  saber11_mcpio_2018,
+  by = c("codigo_dane", "cod_depto")
+)
+
+base_integrada_2018$tiene_saber11 <- !is.na(base_integrada_2018$n_estudiantes)
+
+# Verificar que no se duplicaron filas en la unión
+cat("Filas finales base_integrada_2018:", nrow(base_integrada_2018), "\n")
+cat("Códigos duplicados tras unir:", sum(duplicated(base_integrada_2018$codigo_dane)), "\n")
+
+# Guardar las bases procesadas listas para los análisis de las Etapas 6 a 9
+saveRDS(
+  icfes_depurado,
+  here("datos", "procesados", "icfes_grupo4_2018_depurado.rds")
+)
+saveRDS(
+  saber11_mcpio_2018,
+  here("datos", "procesados", "saber11_mcpio_2018.rds")
+)
+saveRDS(
+  idf_santanderes_2016_2018,
+  here("datos", "procesados", "idf_santanderes_2016_2018.rds")
+)
+saveRDS(
+  base_integrada_2018,
+  here("datos", "procesados", "base_integrada_2018.rds")
+)
+```
+
+## Resumen de la base analítica integrada (`n = 10` municipios completos)
+
+```{r}
+#| label: tabla-resumen-integrada
+
+vista_completa <- filter(base_integrada_2018, tiene_saber11)
+vista_completa <- arrange(vista_completa, desc(n_estudiantes))
+
+kable(
+  select(
+    vista_completa,
+    codigo_dane, depto_dnp, mcpio_dnp, n_estudiantes, n_colegios,
+    media_punt_global, idf_2018, idf_2017, idf_2016,
+    cat_ley617, ciudad_capital
+  ),
+  format = "latex",
+  booktabs = TRUE,
+  position = "H",
+  digits = 2,
+  col.names = c(
+    "Código", "Depto.", "Municipio", "Est.", "Col.",
+    "Global", "IDF 18", "IDF 17", "IDF 16", "Ley 617", "Capital"
+  ),
+  caption = "Base integrada municipal 2018 (10 municipios con datos Saber 11 en 20181)"
+)
+```
+
+**Interpretación de la integración:** La unión entre los `127` municipios fiscales de Santander y Norte de Santander y la base agregada de Saber 11 de `20181` fue exacta (`0` municipios de ICFES sin correspondencia en DNP y `0` duplicados generados al unir). Sin embargo, `117` municipios del DNP quedan sin datos educativos debido a la ausencia del periodo `20182`/`20184` en `kgxf-xxbe`, concentrando los análisis bivariados y de distribución de puntajes en `10` municipios (con tamaños muestrales muy desiguales que van desde `3` estudiantes en Galán hasta `153` en Floridablanca).
