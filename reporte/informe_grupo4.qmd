@@ -17,6 +17,11 @@ format:
     code-overflow: wrap #ayuda a que las líneas largas de código no se salgan del cuadro gris.
     include-in-header: #es el arreglo de LaTeX que pusimos para que las tablas no se sobrepusieran ni se salieran del margen ya que algunas tenian nombres muy largas y se sobreponian
       text: |
+        \addtokomafont{title}{\color{OliveGreen!70!black}}
+        \addtokomafont{subtitle}{\color{red!65!black}}
+        \addtokomafont{section}{\color{OliveGreen}}
+        \addtokomafont{author}{\color{red!65!black}}
+        \addtokomafont{date}{\color{red!65!black}}
         \usepackage{booktabs} 
         \usepackage{longtable}
         \usepackage{float}
@@ -148,7 +153,7 @@ La siguiente tabla muestra
 
 ```{r}
 #| label: tbl-vista-inicial-colegios
-#| tbl-cap: "Ubicación y características de los colegios en las mismas diez filas."
+#| tbl-cap: "Ubicación y características de los colegios."
 
 # Seleccionar características del colegio sin mostrar identificadores.
 vista_colegios <- select(
@@ -158,7 +163,7 @@ vista_colegios <- select(
   Naturaleza = COLE_NATURALEZA,
   Zona = COLE_AREA_UBICACION
 )
-vista_colegios <- head(vista_colegios, 10)#vista de datos
+vista_colegios <- head(vista_colegios, 10)
 vista_colegios <- mutate(vista_colegios, Fila = row_number(), .before = 1)
 kable(vista_colegios, booktabs = TRUE)
 ```
