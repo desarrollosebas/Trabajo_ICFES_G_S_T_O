@@ -34,7 +34,7 @@ format:
 # float: permite fijar las tablas en su lugar exacto (position = "H")
 # etoolbox + \small + \setlength{\tabcolsep}{4.5pt}: ajusta letra y espacio en tablas
 execute:
-  echo: true
+  echo: false
   warning: false
   message: false
 ---
@@ -62,6 +62,7 @@ library(dplyr)
 library(readxl)
 library(tidyr)
 library(knitr)
+library(ggplot2)
 
 # Verificar la carpeta raíz del proyecto
 here()
@@ -123,9 +124,9 @@ readRDS(ruta) recupera el objeto. Con <- eliges cómo llamarlo en tu sesión. --
 
 ## Diagnóstico inicial de cobertura en Saber 11 (2018)
 
-Tanto en `icfes.RData` como en la fuente oficial `datos.gov.co` (`kgxf-xxbe`, *Resultados únicos Saber 11*), para el año **2018** únicamente figura el periodo `20181` (`32.348` registros nacionales; falta `20182`). En consecuencia, para Santander y Norte de Santander aparecen `572` registros iniciales distribuidos en **10 municipios** de los 127 existentes en ambos departamentos.
+En la verificación directa sobre el archivo local del proyecto (`datos/originales/icfes.RData`), los registros disponibles para el año **2018** corresponden exclusivamente al primer periodo semestral (`2018-1`, con `32.348` registros a nivel nacional), mientras que el segundo periodo (`2018-2`) no figura en la base. Al filtrar por **Santander (`68`)** y **Norte de Santander (`54`)**, se obtienen `572` registros iniciales concentrados en **10 municipios** de los `127` que conforman ambos departamentos; los `117` municipios restantes carecen de registros en este subconjunto, lo cual responde a la cobertura parcial de la fuente disponible y no a ausencia real de estudiantes ni a puntajes de cero. Como referencia externa, esta misma disponibilidad únicamente del periodo `20181` se corroboró en el portal de datos abiertos `datos.gov.co` (conjunto *Resultados únicos Saber 11*, identificador `kgxf-xxbe`, consultado en diciembre de 2026).
 
-La tabla muestra las primeras cinco filas del archivo procesado, antes de retirar duplicados.
+La tabla muestra las primeras ocho filas del archivo procesado, antes de retirar duplicados.
 
 ```{r}
 #| label: tbl-vista-inicial-saber11
@@ -149,7 +150,7 @@ vista_inicial <- mutate(vista_inicial, Fila = row_number(), .before = 1)
 kable(vista_inicial, booktabs = TRUE)
 ```
 
-La siguiente tabla muestra 
+La siguiente tabla muestra los datos de las ubicaciones y caracteristicas de los colegios 
 
 ```{r}
 #| label: tbl-vista-inicial-colegios
@@ -163,7 +164,7 @@ vista_colegios <- select(
   Naturaleza = COLE_NATURALEZA,
   Zona = COLE_AREA_UBICACION
 )
-vista_colegios <- head(vista_colegios, 10)
+vista_colegios <- head(vista_colegios, 8 ) #Revisar despues 
 vista_colegios <- mutate(vista_colegios, Fila = row_number(), .before = 1)
 kable(vista_colegios, booktabs = TRUE)
 ```
@@ -200,6 +201,12 @@ cat("ESTU_CONSECUTIVO duplicados:", n_dup_id, "\n")
 
 # Eliminar duplicados exactos
 icfes_depurado <- icfes_bruto[!duplicated(icfes_bruto), ]#`!` invierte las marcas para conservar la primera aparición de cada fila ^[filas, columnas]Después de la coma no se indica ninguna columna, así que se conservan las 49
+
+# Comprobar que el identificador no tiene NA ni repeticiones después de depurar
+na_id_dep <- sum(is.na(icfes_depurado$ESTU_CONSECUTIVO))
+dup_id_dep <- sum(duplicated(icfes_depurado$ESTU_CONSECUTIVO))
+cat("ESTU_CONSECUTIVO faltantes tras depurar:", na_id_dep, "\n")
+cat("ESTU_CONSECUTIVO duplicados tras depurar:", dup_id_dep, "\n")
 
 # Calcular resumen municipal ANTES de quitar duplicados
 resumen_con_dup <- summarise(
@@ -309,6 +316,11 @@ duplicados_betulia <- summarise(
 # 4. Mostrar primero los colegios con más copias.
 duplicados_betulia <- arrange(duplicados_betulia, desc(copias))
 
+# Verificar cuántas veces aparecía cada estudiante en Betulia antes de depurar
+bruto_betulia <- filter(icfes_bruto, COLE_COD_MCPIO_UBICACION == "68092")
+frec_id_betulia <- table(bruto_betulia$ESTU_CONSECUTIVO)
+print(table(frec_id_betulia))
+
 # 5. Dar formato a la tabla para el PDF.
 # align permite que los nombres largos del colegio ocupen varias líneas.
 
@@ -372,6 +384,15 @@ kable(
 ```
 
 **Interpretación:** Las variables clave del análisis (`PERIODO`, identificador `ESTU_CONSECUTIVO`, códigos geográficos, naturaleza/área del colegio y los seis puntajes de Saber 11) presentan **`0` valores faltantes** tanto antes como después de eliminar duplicados. Los `NA` se concentran exclusivamente en `COLE_BILINGUE` (`37.99%` tras depurar), `COLE_CARACTER` (`15.50%`) y las variables socioeconómicas familiares (`FAMI_*`, entre `5.02%` y `8.30%`). Por tanto, no es necesario eliminar registros completos por faltantes.
+```{r}
+#| label: verificar-estado-inv
+summarise(
+  group_by(icfes_depurado, ESTU_ESTADOINVESTIGACION),
+  n = n(),
+  na_global = sum(is.na(PUNT_GLOBAL)),
+  .groups = "drop"
+)
+```
 
 > **Nota sobre `ESTU_ESTADOINVESTIGACION`:** De los `458` registros únicos, `448` figuran como `"PUBLICAR"`, `8` como `"PRESENTE CON LECTURA TARDIA"` y `2` como `"VALIDEZ OFICINA JURÍDICA"`. Todos cuentan con puntajes válidos calculados (`0` `NA`), por lo que se conservan los `458` registros en la base individual depurada.
 
@@ -455,6 +476,10 @@ cat("2016 - Municipios:", nrow(idf_2016),
     "| Duplicados:", sum(duplicated(idf_2016$codigo_dane)), "\n")
 cat("2017 - Municipios:", nrow(idf_2017),
     "| Duplicados:", sum(duplicated(idf_2017$codigo_dane)), "\n")
+
+cat("Faltantes en idf_2016:", sum(is.na(idf_2016$idf)), "\n")
+cat("Faltantes en idf_2017:", sum(is.na(idf_2017$idf)), "\n")
+
 cat("2018 - Municipios:", nrow(idf_2018),
     "| Duplicados:", sum(duplicated(idf_2018$codigo_dane)), "\n")
 cat("Faltantes en idf_2018:", sum(is.na(idf_2018$idf)), "\n")
@@ -652,4 +677,4 @@ kable(
 )
 ```
 
-**Interpretación de la integración:** La unión entre los `127` municipios fiscales de Santander y Norte de Santander y la base agregada de Saber 11 de `20181` fue exacta (`0` municipios de ICFES sin correspondencia en DNP y `0` duplicados generados al unir). Sin embargo, `117` municipios del DNP quedan sin datos educativos debido a la ausencia del periodo `20182`/`20184` en `kgxf-xxbe`, concentrando los análisis bivariados y de distribución de puntajes en `10` municipios (con tamaños muestrales muy desiguales que van desde `3` estudiantes en Galán hasta `153` en Floridablanca).
+**Interpretación de la integración:** La unión entre los `127` municipios fiscales de Santander y Norte de Santander y la base agregada de Saber 11 de `20181` fue exacta (`0` municipios de ICFES sin correspondencia en DNP y `0` duplicados generados al unir). Sin embargo, `117` municipios del DNP quedan sin datos educativos debido a la ausencia del periodo `20182` en `kgxf-xxbe`, concentrando los análisis bivariados y de distribución de puntajes en `10` municipios (con tamaños muestrales muy desiguales que van desde `3` estudiantes en Galán hasta `153` en Floridablanca).
