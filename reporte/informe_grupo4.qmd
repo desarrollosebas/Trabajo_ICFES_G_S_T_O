@@ -192,14 +192,14 @@ Verificamos primero cuántos registros están exactamente repetidos y luego comp
 #| label: diagnostico-duplicados
 
 # Identificar duplicados exactos y por identificador del examen
-n_dup_filas <- sum(duplicated(icfes_bruto))
-n_dup_id <- sum(duplicated(icfes_bruto$ESTU_CONSECUTIVO))
+n_dup_filas <- sum(duplicated(icfes_bruto))#revisa las 49 columnas de cada fila. Si todos los valores de una fila coinciden con los de una fila anterior, R marca esa repetición
+n_dup_id <- sum(duplicated(icfes_bruto$ESTU_CONSECUTIVO))#accede a la columna y hace lo mismo que la linea anterior
 
-cat("Filas exactamente duplicadas:", n_dup_filas, "\n")
+cat("Filas exactamente duplicadas:", n_dup_filas, "\n") #muestran los resultados 
 cat("ESTU_CONSECUTIVO duplicados:", n_dup_id, "\n")
 
 # Eliminar duplicados exactos
-icfes_depurado <- icfes_bruto[!duplicated(icfes_bruto), ]
+icfes_depurado <- icfes_bruto[!duplicated(icfes_bruto), ]#`!` invierte las marcas para conservar la primera aparición de cada fila ^[filas, columnas]Después de la coma no se indica ninguna columna, así que se conservan las 49
 
 # Calcular resumen municipal ANTES de quitar duplicados
 resumen_con_dup <- summarise(
@@ -218,7 +218,7 @@ resumen_sin_dup <- summarise(
 )
 
 # Unir ambas tablas para medir el impacto exacto
-efecto_duplicados <- left_join(
+efecto_duplicados <- left_join( #abre la unión
   resumen_con_dup,
   resumen_sin_dup,
   by = c("COLE_COD_MCPIO_UBICACION", "COLE_MCPIO_UBICACION")
@@ -239,13 +239,61 @@ kable(
   booktabs = TRUE,
   position = "H",
   col.names = c(
-    "Código", "Municipio", "Est. (bruto)",
-    "Media (bruto)", "Est. (dep.)",
-    "Media (dep.)", "Dup.", "Dif. media"
+    "Código", "Municipio", "N bruto",
+    "Media bruta", "N dep.",
+    "Media dep.", "Dup.", "Cambio"
   ),
   caption = "Efecto de los duplicados en estudiantes y media del puntaje global"
 )
 ```
+
+En la tabla, **N bruto** cuenta las filas iniciales y **N dep.** las filas después de depurar. **Dup.** indica las copias eliminadas. **Cambio** es la media depurada menos la media bruta, en puntos.
+
+```{r}
+#| label: duplicados-colegios-floridablanca
+
+# Contar solo las copias adicionales de cada fila.
+duplicados_por_colegio <- icfes_bruto[duplicated(icfes_bruto), ] |>
+  group_by(COLE_COD_MCPIO_UBICACION, COLE_NOMBRE_ESTABLECIMIENTO, COLE_NATURALEZA) |>
+  summarise(
+    copias = n(),
+    media_copias = mean(PUNT_GLOBAL, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  arrange(desc(copias))
+
+duplicados_floridablanca <- duplicados_por_colegio |>
+  filter(COLE_COD_MCPIO_UBICACION == "68276") |>
+  select(-COLE_COD_MCPIO_UBICACION)
+
+kable(
+  duplicados_floridablanca,
+  format = "latex", booktabs = TRUE, position = "H",
+  align = c("p{0.43\\linewidth}", "l", "r", "r"),
+  digits = 2,
+  col.names = c("Colegio", "Naturaleza", "Copias eliminadas", "Media de las copias"),
+  caption = "Filas duplicadas por colegio en Floridablanca"
+)
+```
+
+```{r}
+#| label: duplicados-colegios-betulia
+
+duplicados_betulia <- duplicados_por_colegio |>
+  filter(COLE_COD_MCPIO_UBICACION == "68092") |>
+  select(-COLE_COD_MCPIO_UBICACION)
+
+kable(
+  duplicados_betulia,
+  format = "latex", booktabs = TRUE, position = "H",
+  align = c("p{0.43\\linewidth}", "l", "r", "r"),
+  digits = 2,
+  col.names = c("Colegio", "Naturaleza", "Copias eliminadas", "Media de las copias"),
+  caption = "Filas duplicadas por colegio en Betulia"
+)
+```
+
+La media de las copias se calcula con los puntajes globales de las filas eliminadas de cada colegio.
 
 **Interpretación:** Se identificaron `114` registros exactamente duplicados (`572` filas iniciales frente a `458` estudiantes únicos). En **Betulia** todos los estudiantes estaban duplicados por igual (`22` → `11`), por lo que la media no cambió (`177.45`), aunque su tamaño estaba inflado al doble. En cambio, en **Floridablanca** los `103` duplicados correspondían a tres colegios privados de muy alto puntaje; al eliminarlos, el municipio pasa de `256` a `153` estudiantes y su media municipal desciende en **`19.48` puntos** (de `355.13` a `335.65`). Si no se depuraran, se sobrerrepresentarían esos colegios y se distorsionarían tanto la media como las ponderaciones por tamaño.
 
