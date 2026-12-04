@@ -224,7 +224,7 @@ efecto_duplicados <- left_join( #abre la unión
   by = c("COLE_COD_MCPIO_UBICACION", "COLE_MCPIO_UBICACION")
 )
 
-efecto_duplicados$duplicados_eliminados <-
+efecto_duplicados$duplicados_eliminados <- #indica dónde guardar el resultado, en la nueva columna `duplicados_eliminados`. La segunda lee las dos columnas con `$` y resta 
   efecto_duplicados$n_con_dup - efecto_duplicados$n_sin_dup
 
 efecto_duplicados$diferencia_media <-
@@ -243,7 +243,7 @@ kable(
     "Media bruta", "N dep.",
     "Media dep.", "Dup.", "Cambio"
   ),
-  caption = "Efecto de los duplicados en estudiantes y media del puntaje global"
+  caption = "Efecto de los duplicados en estudiantes y media del puntaje global" #titulo
 )
 ```
 
@@ -252,19 +252,30 @@ En la tabla, **N bruto** cuenta las filas iniciales y **N dep.** las filas despu
 ```{r}
 #| label: duplicados-colegios-floridablanca
 
-# Contar solo las copias adicionales de cada fila.
-duplicados_por_colegio <- icfes_bruto[duplicated(icfes_bruto), ] |>
-  group_by(COLE_COD_MCPIO_UBICACION, COLE_NOMBRE_ESTABLECIMIENTO, COLE_NATURALEZA) |>
-  summarise(
-    copias = n(),
-    media_copias = mean(PUNT_GLOBAL, na.rm = TRUE),
-    .groups = "drop"
-  ) |>
-  arrange(desc(copias))
+# 1. Guardar las filas que son copias de una fila anterior.
+filas_repetidas <- icfes_bruto[duplicated(icfes_bruto), ]
 
-duplicados_floridablanca <- duplicados_por_colegio |>
-  filter(COLE_COD_MCPIO_UBICACION == "68276") |>
-  select(-COLE_COD_MCPIO_UBICACION)
+# 2. Elegir las copias de Floridablanca.
+copias_floridablanca <- filter(filas_repetidas, COLE_COD_MCPIO_UBICACION == "68276")
+
+# 3. Agrupar esas copias por colegio y naturaleza.
+grupos_floridablanca <- group_by(
+  copias_floridablanca, COLE_NOMBRE_ESTABLECIMIENTO, COLE_NATURALEZA
+)
+
+# 4. Contar las copias y calcular su puntaje promedio en cada colegio.
+duplicados_floridablanca <- summarise(
+  grupos_floridablanca,
+  copias = n(),
+  media_copias = mean(PUNT_GLOBAL, na.rm = TRUE),
+  .groups = "drop"
+)
+
+# 5. Mostrar primero los colegios con más copias.
+duplicados_floridablanca <- arrange(duplicados_floridablanca, desc(copias))
+
+# 6. Dar formato a la tabla para el PDF.
+# align permite que los nombres largos del colegio ocupen varias líneas.
 
 kable(
   duplicados_floridablanca,
@@ -279,9 +290,27 @@ kable(
 ```{r}
 #| label: duplicados-colegios-betulia
 
-duplicados_betulia <- duplicados_por_colegio |>
-  filter(COLE_COD_MCPIO_UBICACION == "68092") |>
-  select(-COLE_COD_MCPIO_UBICACION)
+# 1. Elegir las copias de Betulia de la tabla creada en el bloque anterior.
+copias_betulia <- filter(filas_repetidas, COLE_COD_MCPIO_UBICACION == "68092")
+
+# 2. Agrupar esas copias por colegio y naturaleza.
+grupos_betulia <- group_by(
+  copias_betulia, COLE_NOMBRE_ESTABLECIMIENTO, COLE_NATURALEZA
+)
+
+# 3. Contar las copias y calcular su puntaje promedio en cada colegio.
+duplicados_betulia <- summarise(
+  grupos_betulia,
+  copias = n(),
+  media_copias = mean(PUNT_GLOBAL, na.rm = TRUE),
+  .groups = "drop"
+)
+
+# 4. Mostrar primero los colegios con más copias.
+duplicados_betulia <- arrange(duplicados_betulia, desc(copias))
+
+# 5. Dar formato a la tabla para el PDF.
+# align permite que los nombres largos del colegio ocupen varias líneas.
 
 kable(
   duplicados_betulia,
