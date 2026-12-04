@@ -1,6 +1,6 @@
 ---
 title: "Análisis descriptivo y exploratorio de pruebas Saber 11 y desempeño fiscal"
-subtitle: "Grupo 4: Santander (68) y Norte de Santander (54) – Saber 11 (2018) e IDF (2016–2018)"
+subtitle: "Grupo 4: Santander (68) y Norte de Santander (54) – Saber 11 (2018) e IDF (2016–2018) — Profesor: Kenneth Roy Cabrera Torres (krcabrer)"
 author:
   - "Juan Sebastian Raigosa Gil"
   - "Thomas Ortiz Taborda"
@@ -14,16 +14,20 @@ format:
     toc-depth: 3
     number-sections: true
     colorlinks: true
-    code-overflow: wrap
-    include-in-header:
+    code-overflow: wrap #ayuda a que las líneas largas de código no se salgan del cuadro gris.
+    include-in-header: #es el arreglo de LaTeX que pusimos para que las tablas no se sobrepusieran ni se salieran del margen ya que algunas tenian nombres muy largas y se sobreponian
       text: |
-        \usepackage{booktabs}
+        \usepackage{booktabs} 
         \usepackage{longtable}
         \usepackage{float}
         \usepackage{etoolbox}
         \AtBeginEnvironment{tabular}{\small}
         \AtBeginEnvironment{longtable}{\small}
         \setlength{\tabcolsep}{4.5pt}
+# booktabs: líneas horizontales limpias arriba, debajo del encabezado y al final
+# longtable: permite que una tabla larga (Tabla 2) continúe en la página siguiente
+# float: permite fijar las tablas en su lugar exacto (position = "H")
+# etoolbox + \small + \setlength{\tabcolsep}{4.5pt}: ajusta letra y espacio en tablas
 execute:
   echo: true
   warning: false
@@ -35,10 +39,12 @@ execute:
 Este documento reúne paso a paso todo el flujo en **R** para construir, depurar, integrar y analizar de forma descriptiva y exploratoria la relación municipal entre el **Índice de Desempeño Fiscal (IDF)** del Departamento Nacional de Planeación (DNP) y los resultados de la prueba **Saber 11** del ICFES.
 
 * **Grupo asignado:** Grupo 4 — **Santander** (`68`) y **Norte de Santander** (`54`).
-* **Año de referencia Saber 11:** **2018** (último dígito de `7 + 3 + 0 + 4 = 14` → `4 = 2018`).
+* **Año de referencia Saber 11:** **2018** (último dígito de las cedulas `7 + 3 + 0 + 4 = 14` → `4 = 2018`).
 * **Vigencias fiscales (IDF):** **2018** (contemporáneo), **2017** (rezago de 1 año) y **2016** (rezago de 2 años).
 
 ---
+
+<!-- linea divisora -->
 
 # Configuración inicial y paquetes
 
@@ -58,9 +64,9 @@ here()
 
 ---
 
-# Extracción del subconjunto ICFES (Etapa 3)
+# Extracción del subconjunto ICFES 
 
-La base completa `datos/originales/icfes.RData` contiene `7.109.704` registros y `51` columnas (aproximadamente `3,2 GB` en memoria RAM). Para que el proyecto sea liviano, rápido y reproducible para los cuatro integrantes sin recargar 7 millones de filas cada vez que se compila este informe, este primer bloque deja documentada la extracción del subconjunto de **2018** para colegios ubicados en **Santander (`68`)** y **Norte de Santander (`54`)**, excluyendo por privacidad `ESTU_FECHANACIMIENTO` y `ESTU_TIPODOCUMENTO`, y guardando el resultado en `datos/procesados/icfes_grupo4_2018.rds`.
+La base completa `datos/originales/icfes.RData` contiene `7.109.704` registros y `51` columnas (aproximadamente `3,2 GB` en memoria RAM). Para que el proyecto sea liviano, rápido y reproducible para los cuatro integrantes sin recargar 7 millones de filas cada vez que se compila este informe, este primer bloque deja documentada la extracción del subconjunto de **2018** para colegios ubicados en **Santander (`68`)** y **Norte de Santander (`54`)** y guardando el resultado en `datos/procesados/icfes_grupo4_2018.rds`.
 
 > **Nota técnica:** Este bloque tiene `#| eval: false` para que no vuelva a leer `icfes.RData` en cada compilación del PDF una vez ya generado el archivo `.rds`.
 
@@ -69,7 +75,7 @@ La base completa `datos/originales/icfes.RData` contiene `7.109.704` registros y
 #| eval: false
 
 # 1. Crear un espacio aparte en memoria para no sobrescribir objetos
-entorno_icfes <- new.env()
+entorno_icfes <- new.env() #se pueden guardar objetos, como variables, sin mezclarlos directamente con los del entorno principal. 
 
 # 2. Cargar la base completa dentro de ese entorno
 load(here("datos", "originales", "icfes.RData"), envir = entorno_icfes)
@@ -80,8 +86,8 @@ rm(entorno_icfes)
 icfes_2018 <- filter(
   icfes_completa,
   !is.na(PERIODO),
-  substr(PERIODO, 1, 4) == "2018",
-  COLE_COD_DEPTO_UBICACION %in% c("54", "68")
+  substr(PERIODO, 1, 4) == "2018",#toma los primeros cuatro caracteres del periodo y comprueba si son `"2018"`. Por ejemplo, de `"20181"` toma `"2018"`
+  COLE_COD_DEPTO_UBICACION %in% c("54", "68")#busca el departamento por el codigo asignado
 )
 
 # 4. Quitar datos personales innecesarios conservando el consecutivo anónimo
@@ -92,9 +98,9 @@ icfes_2018_guardar <- select(
 
 # 5. Liberar memoria de la base completa
 rm(icfes_completa, icfes_2018)
-gc()
+gc()#le pide a R que recupere la memoria de los objetos que quedaron sin uso
 
-# 6. Guardar el subconjunto liviano (conservando duplicados y faltantes)
+# 6. Guardar el subconjunto liviano (conservando duplicados y faltantes(NA))
 saveRDS(
   icfes_2018_guardar,
   file = here("datos", "procesados", "icfes_grupo4_2018.rds")
@@ -103,17 +109,62 @@ saveRDS(
 
 ---
 
-# Calidad y depuración de los datos (Etapa 4)
+<!-- los archivos .rds guardan un objeto de R en el disco para que puedas recuperarlo después. Puede ser una tabla, un vector o una lista. Cuando guardas una tabla, el archivo conserva sus columnas y sus tipos, como texto o números. 
+saveRDS(objeto, ruta) guarda el objeto en un archivo.
+readRDS(ruta) recupera el objeto. Con <- eliges cómo llamarlo en tu sesión. -->
+
+
+# Calidad y depuración de los datos 
 
 ## Diagnóstico inicial de cobertura en Saber 11 (2018)
 
-Tanto en `icfes.RData` como en la fuente oficial `datos.gov.co` (`kgxf-xxbe`, *Resultados únicos Saber 11*), para el año **2018** únicamente figura el periodo `20181` (`32.348` registros nacionales; falta `20182`/`20184`). En consecuencia, para Santander y Norte de Santander aparecen `572` registros iniciales distribuidos en **10 municipios** de los 127 existentes en ambos departamentos.
+Tanto en `icfes.RData` como en la fuente oficial `datos.gov.co` (`kgxf-xxbe`, *Resultados únicos Saber 11*), para el año **2018** únicamente figura el periodo `20181` (`32.348` registros nacionales; falta `20182`). En consecuencia, para Santander y Norte de Santander aparecen `572` registros iniciales distribuidos en **10 municipios** de los 127 existentes en ambos departamentos.
+
+La tabla muestra las primeras cinco filas del archivo procesado, antes de retirar duplicados.
+
+```{r}
+#| label: tbl-vista-inicial-saber11
+#| tbl-cap: "Vista de los registros iniciales de Saber 11 del periodo 20181."
+
+# Cargar el subconjunto y elegir las columnas para la vista.
+icfes_bruto <- readRDS(here("datos", "procesados", "icfes_grupo4_2018.rds"))
+vista_inicial <- select(
+  icfes_bruto,
+  Periodo = PERIODO,
+  Depto. = COLE_COD_DEPTO_UBICACION,
+  Global = PUNT_GLOBAL,
+  Lectura = PUNT_LECTURA_CRITICA,
+  Matemáticas = PUNT_MATEMATICAS,
+  Naturales = PUNT_C_NATURALES,
+  Sociales = PUNT_SOCIALES_CIUDADANAS,
+  Inglés = PUNT_INGLES
+)
+vista_inicial <- head(vista_inicial, 8)
+vista_inicial <- mutate(vista_inicial, Fila = row_number(), .before = 1)
+kable(vista_inicial, booktabs = TRUE)
+```
+
+La siguiente tabla muestra 
+
+```{r}
+#| label: tbl-vista-inicial-colegios
+#| tbl-cap: "Ubicación y características de los colegios en las mismas diez filas."
+
+# Seleccionar características del colegio sin mostrar identificadores.
+vista_colegios <- select(
+  icfes_bruto,
+  Depto. = COLE_COD_DEPTO_UBICACION,
+  Municipio = COLE_MCPIO_UBICACION,
+  Naturaleza = COLE_NATURALEZA,
+  Zona = COLE_AREA_UBICACION
+)
+vista_colegios <- head(vista_colegios, 10)#vista de datos
+vista_colegios <- mutate(vista_colegios, Fila = row_number(), .before = 1)
+kable(vista_colegios, booktabs = TRUE)
+```
 
 ```{r}
 #| label: cargar-subconjunto-icfes
-
-# Leer el subconjunto liviano guardado en formato .rds
-icfes_bruto <- readRDS(here("datos", "procesados", "icfes_grupo4_2018.rds"))
 
 # Convertir puntajes de texto (chr) a número (numeric)
 icfes_bruto$PUNT_GLOBAL <- as.numeric(icfes_bruto$PUNT_GLOBAL)
