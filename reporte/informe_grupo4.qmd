@@ -1590,3 +1590,20 @@ El suavizador local (`LOESS`, sin ponderar por tamaño muestral) se ajusta sobre
 2. **Limitación por composición institucional:** El `99.1%` de los `458` estudiantes únicos (`454`) pertenece a colegios `NO OFICIAL` (`393` urbanos y `61` rurales) y solo `4` al sector `OFICIAL` (`0` en zona rural), por lo que el estudio no describe el desempeño de la educación pública ni del sector rural oficial.
 3. **Balance de la asociación descriptiva:** Dentro del subconjunto observado (`n = 10`), el IDF y el promedio municipal de Puntaje Global presentan una asociación lineal positiva moderada sin ponderar ($r = 0.652$ en 2016, $r = 0.631$ en 2017 y $r = 0.648$ en 2018) y mayor al ponderar por estudiantes ($r_w = 0.654$, $0.659$ y $0.814$, respectivamente). La asociación conserva signo positivo al retirar a Floridablanca ($r = 0.588$ y $r_w = 0.775$ en 2018) o al excluir sus tres colegios de Calendario B ($r = 0.623$ y $r_w = 0.728$ en 2018), pero oscila ampliamente según los municipios incluidos (desde $r = 0.588$ sin Floridablanca hasta $r = 0.874$ y $r_w = 0.895$ en 2018 al excluir municipios con menos de `15` estudiantes), reflejando alta sensibilidad con apenas `10` municipios.
 4. **Alcance final del ejercicio:** Los resultados deben leerse estrictamente como asociaciones descriptivas y exploratorias en el subconjunto observado: no constituyen evidencia de causalidad del desempeño fiscal sobre el rendimiento académico. Una hipótesis plausible —no comprobada con estos datos— es que ambos indicadores compartan un contexto urbano y socioeconómico común en los municipios evaluados.
+
+
+## Anexo de uso de IA {.unnumbered}
+
+1. **¿Usó IA?** Sí (Claude).
+2. **¿En qué?** Revisión crítica del informe terminado: verificación de cifras (varianza entre municipios, correlaciones por componente, calendario académico) y detección de inconsistencias.
+3. **¿Qué cambié y qué aprendí?** Incluí el componente 2 del IDF (respaldo del servicio de la deuda) con su sentido "menor es mejor" y corregí la hipótesis sobre Calendario A en 2018-1. La IA se equivocó una vez: sugirió que el 46% de varianza entre municipios era un error, pero al recalcularlo con la ponderación correcta (η² = 0.458) comprobamos que estaba bien. Aprendí a verificar con los datos lo que sugiere la IA en lugar de copiarlo, y que con n = 10 las correlaciones son muy sensibles.
+4. **Prompts clave:**
+   - "¿Ves algún error?" (con el texto del informe pegado) y "¿Esto cumple los criterios del trabajo?" (con los objetivos de la asignatura).
+   - "Revisa el proyecto del zip" (con todos los archivos del trabajo subidos).
+
+## Información de la sesión {.unnumbered}
+
+```{r}
+#| label: session-info
+sessionInfo()
+```
