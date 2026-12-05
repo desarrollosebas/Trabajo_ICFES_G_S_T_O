@@ -41,11 +41,16 @@ execute:
 
 # Introducción y alcance del proyecto
 
-Este documento reúne paso a paso todo el flujo en **R** para construir, depurar, integrar y analizar de forma descriptiva y exploratoria la relación municipal entre el **Índice de Desempeño Fiscal (IDF)** del Departamento Nacional de Planeación (DNP) y los resultados de la prueba **Saber 11** del ICFES.
 
-* **Grupo asignado:** Grupo 4 — **Santander** (`68`) y **Norte de Santander** (`54`).
-* **Año de referencia Saber 11:** **2018** (último dígito de las cedulas `7 + 3 + 0 + 4 = 14` → `4 = 2018`).
-* **Vigencias fiscales (IDF):** **2018** (contemporáneo), **2017** (rezago de 1 año) y **2016** (rezago de 2 años).
+Este informe analiza de forma **descriptiva y exploratoria** la relación entre la gestión financiera municipal y los resultados educativos en **Santander** (código `68`) y **Norte de Santander** (código `54`). La pregunta orientadora es: *¿existe asociación lineal entre el desempeño fiscal de los municipios y el puntaje promedio de sus colegios en las pruebas Saber 11, y qué tan sensible es esa relación a la cobertura de datos y al tamaño de cada municipio?*
+
+Para responderla se integran dos fuentes oficiales a nivel municipal:
+
+* **Prueba Saber 11 (ICFES, año 2018):** Examen estandarizado de finalización de la educación media en Colombia. Evalúa cinco áreas (*Lectura Crítica*, *Matemáticas*, *Ciencias Naturales*, *Sociales y Ciudadanas* e *Inglés*) y calcula un **Puntaje Global** en escala de `0` a `500` puntos. Se aplica dos veces al año (`2018-1` en febrero, dirigido principalmente a colegios de Calendario B, y `2018-2` en agosto, dirigido al Calendario A). El año `2018` corresponde a la regla de asignación del Grupo 4 según el último dígito de las cédulas de los integrantes (`7 + 3 + 0 + 4 = 14` → dígito ` 4 = 2018 `).
+* **Índice de Desempeño Fiscal — IDF (DNP, vigencias 2016, 2017 y 2018):** Indicador sintético en escala de `0` a `100` puntos que mide la gestión financiera de cada municipio a partir de seis componentes: (1) autofinanciación de los gastos de funcionamiento, (2) respaldo del servicio de la deuda, (3) dependencia de las transferencias de la Nación y regalías, (4) generación de recursos propios, (5) magnitud de la inversión y (6) capacidad de ahorro. En la metodología clásica del DNP (2016–2018), un valor **menor** en los componentes 1 y 3 representa mejor desempeño fiscal, mientras que en los demás componentes un valor mayor es favorable.
+* **Horizonte temporal del cruce:** Se contrasta el promedio municipal de Saber 11 (`2018-1`, aplicado en febrero de 2018) frente al **IDF 2017** (última vigencia fiscal completa previa al examen), el **IDF 2016** (rezago de dos años) y el **IDF 2018** (mismo año calendario, aunque su ejecución fiscal abarca en su mayor parte meses posteriores a la prueba de febrero).
+
+Este documento reúne paso a paso todo el flujo en **R** para construir, depurar, integrar y analizar de forma descriptiva y exploratoria la relación municipal entre el **Índice de Desempeño Fiscal (IDF)** del Departamento Nacional de Planeación (DNP) y los resultados de la prueba **Saber 11** del ICFES.
 
 ---
 
@@ -57,6 +62,7 @@ Activamos únicamente los paquetes necesarios y comprobamos con `here()` que las
 
 ```{r}
 #| label: setup
+#| include: false
 library(here)
 library(dplyr)
 library(readxl)
@@ -124,7 +130,7 @@ readRDS(ruta) recupera el objeto. Con <- eliges cómo llamarlo en tu sesión. --
 
 ## Diagnóstico inicial de cobertura en Saber 11 (2018)
 
-En la verificación directa sobre el archivo local del proyecto (`datos/originales/icfes.RData`), los registros disponibles para el año **2018** corresponden exclusivamente al primer periodo semestral (`2018-1`, con `32.348` registros a nivel nacional), mientras que el segundo periodo (`2018-2`) no figura en la base. Al filtrar por **Santander (`68`)** y **Norte de Santander (`54`)**, se obtienen `572` registros iniciales concentrados en **10 municipios** de los `127` que conforman ambos departamentos; los `117` municipios restantes carecen de registros en este subconjunto, lo cual responde a la cobertura parcial de la fuente disponible y no a ausencia real de estudiantes ni a puntajes de cero. Como referencia externa, esta misma disponibilidad únicamente del periodo `20181` se corroboró en el portal de datos abiertos `datos.gov.co` (conjunto *Resultados únicos Saber 11*, identificador `kgxf-xxbe`, consultado en diciembre de 2026).
+En la verificación sobre el archivo local del proyecto (`datos/originales/icfes.RData`), los registros disponibles para **2018** corresponden exclusivamente al primer periodo semestral (`2018-1`, aplicado en febrero de 2018, con `32,348` registros a nivel nacional), mientras que el segundo periodo (`2018-2`) no figura en la base. Al filtrar por **Santander (`68`)** y **Norte de Santander (`54`)**, se obtienen `572` registros iniciales concentrados en **10 municipios** de los `127` que conforman ambos departamentos; los `117` municipios restantes carecen de registros. Aunque los datos disponibles no permiten comprobar la causa de esta cobertura parcial, una hipótesis plausible es que la ausencia de `2018-2` en el archivo fuente (corroborada también en el conjunto `kgxf-xxbe` de `datos.gov.co`) explique por qué faltan los municipios donde predominan colegios de Calendario A.
 
 La tabla muestra las primeras ocho filas del archivo procesado, antes de retirar duplicados.
 
@@ -171,7 +177,7 @@ kable(vista_colegios, booktabs = TRUE)
 
 ```{r}
 #| label: cargar-subconjunto-icfes
-
+#| include: false
 # Convertir puntajes de texto (chr) a número (numeric)
 icfes_bruto$PUNT_GLOBAL <- as.numeric(icfes_bruto$PUNT_GLOBAL)
 icfes_bruto$PUNT_LECTURA_CRITICA <- as.numeric(icfes_bruto$PUNT_LECTURA_CRITICA)
@@ -196,8 +202,8 @@ Verificamos primero cuántos registros están exactamente repetidos y luego comp
 n_dup_filas <- sum(duplicated(icfes_bruto))#revisa las 49 columnas de cada fila. Si todos los valores de una fila coinciden con los de una fila anterior, R marca esa repetición
 n_dup_id <- sum(duplicated(icfes_bruto$ESTU_CONSECUTIVO))#accede a la columna y hace lo mismo que la linea anterior
 
-cat("Filas exactamente duplicadas:", n_dup_filas, "\n") #muestran los resultados 
-cat("ESTU_CONSECUTIVO duplicados:", n_dup_id, "\n")
+#cat("Filas exactamente duplicadas:", n_dup_filas, "\n") #muestran los resultados 
+#cat("ESTU_CONSECUTIVO duplicados:", n_dup_id, "\n")
 
 # Eliminar duplicados exactos
 icfes_depurado <- icfes_bruto[!duplicated(icfes_bruto), ]#`!` invierte las marcas para conservar la primera aparición de cada fila ^[filas, columnas]Después de la coma no se indica ninguna columna, así que se conservan las 49
@@ -205,8 +211,8 @@ icfes_depurado <- icfes_bruto[!duplicated(icfes_bruto), ]#`!` invierte las marca
 # Comprobar que el identificador no tiene NA ni repeticiones después de depurar
 na_id_dep <- sum(is.na(icfes_depurado$ESTU_CONSECUTIVO))
 dup_id_dep <- sum(duplicated(icfes_depurado$ESTU_CONSECUTIVO))
-cat("ESTU_CONSECUTIVO faltantes tras depurar:", na_id_dep, "\n")
-cat("ESTU_CONSECUTIVO duplicados tras depurar:", dup_id_dep, "\n")
+#cat("ESTU_CONSECUTIVO faltantes tras depurar:", na_id_dep, "\n")
+#cat("ESTU_CONSECUTIVO duplicados tras depurar:", dup_id_dep, "\n")
 
 # Calcular resumen municipal ANTES de quitar duplicados
 resumen_con_dup <- summarise(
@@ -319,7 +325,7 @@ duplicados_betulia <- arrange(duplicados_betulia, desc(copias))
 # Verificar cuántas veces aparecía cada estudiante en Betulia antes de depurar
 bruto_betulia <- filter(icfes_bruto, COLE_COD_MCPIO_UBICACION == "68092")
 frec_id_betulia <- table(bruto_betulia$ESTU_CONSECUTIVO)
-print(table(frec_id_betulia))
+#print(table(frec_id_betulia))
 
 # 5. Dar formato a la tabla para el PDF.
 # align permite que los nombres largos del colegio ocupen varias líneas.
@@ -336,7 +342,7 @@ kable(
 
 La media de las copias se calcula con los puntajes globales de las filas eliminadas de cada colegio.
 
-**Interpretación:** Se identificaron `114` registros exactamente duplicados (`572` filas iniciales frente a `458` estudiantes únicos). En **Betulia** todos los estudiantes estaban duplicados por igual (`22` → `11`), por lo que la media no cambió (`177.45`), aunque su tamaño estaba inflado al doble. En cambio, en **Floridablanca** los `103` duplicados correspondían a tres colegios privados de muy alto puntaje; al eliminarlos, el municipio pasa de `256` a `153` estudiantes y su media municipal desciende en **`19.48` puntos** (de `355.13` a `335.65`). Si no se depuraran, se sobrerrepresentarían esos colegios y se distorsionarían tanto la media como las ponderaciones por tamaño.
+**Interpretación:** Se identificaron `114` registros exactamente duplicados (`572` filas iniciales frente a `458` estudiantes únicos). En **Betulia** todos los estudiantes estaban duplicados por igual (`22` → `11`), por lo que la media no cambió (`177.45`), aunque su tamaño estaba inflado al doble. En **Floridablanca**, las `103` filas duplicadas (`47 + 37 + 19`, con media `384.07`) corresponden a tres colegios privados completos que constituyen la totalidad de los estudiantes de **Calendario B** observados en el subconjunto; al retirar las copias, Floridablanca pasa de `256` a `153` estudiantes y su media municipal desciende en **`19.48` puntos** (de `355.13` a `335.65`).
 
 ## Tabla de datos faltantes antes de agregar
 
@@ -386,11 +392,20 @@ kable(
 **Interpretación:** Las variables clave del análisis (`PERIODO`, identificador `ESTU_CONSECUTIVO`, códigos geográficos, naturaleza/área del colegio y los seis puntajes de Saber 11) presentan **`0` valores faltantes** tanto antes como después de eliminar duplicados. Los `NA` se concentran exclusivamente en `COLE_BILINGUE` (`37.99%` tras depurar), `COLE_CARACTER` (`15.50%`) y las variables socioeconómicas familiares (`FAMI_*`, entre `5.02%` y `8.30%`). Por tanto, no es necesario eliminar registros completos por faltantes.
 ```{r}
 #| label: verificar-estado-inv
-summarise(
+tabla_estado_inv <- summarise(
   group_by(icfes_depurado, ESTU_ESTADOINVESTIGACION),
   n = n(),
   na_global = sum(is.na(PUNT_GLOBAL)),
   .groups = "drop"
+)
+
+kable(
+  tabla_estado_inv,
+  format = "latex",
+  booktabs = TRUE,
+  position = "H",
+  col.names = c("Estado de investigación", "Estudiantes (n)", "NA en Puntaje Global"),
+  caption = "Distribución según estado de investigación en los registros depurados (n = 458)"
 )
 ```
 
@@ -402,7 +417,7 @@ Los anexos oficiales del DNP tienen 7 filas de encabezados institucionales antes
 
 ```{r}
 #| label: cargar-limpiar-idf
-
+#| include: false
 # Función sencilla para leer y estandarizar cada vigencia del IDF
 leer_idf_anio <- function(nombre_archivo, nombre_hoja, anio, col_depto) {
   ruta <- here("datos", "originales", nombre_archivo)
@@ -546,7 +561,7 @@ Calculamos cada promedio municipal directamente a partir de los `458` puntajes i
 
 ```{r}
 #| label: agregacion-saber11
-
+#| include: false
 saber11_mcpio_2018 <- summarise(
   group_by(
     icfes_depurado,
@@ -587,7 +602,7 @@ Usamos `left_join()` partiendo de los `127` municipios del DNP para **no ocultar
 
 ```{r}
 #| label: integracion-bases
-
+#| include: false
 # 1. Base fiscal larga (municipio-año: 2016, 2017 y 2018)
 idf_santanderes_2016_2018 <- bind_rows(
   idf_2016,
@@ -806,8 +821,8 @@ kable(
 )
 ```
 ```{r}
-#| label: fig-saber11-distribuciones
-#| fig-cap: "Distribución del Puntaje Global por estudiante (arriba, n = 458) y promedio por municipio con su tamaño muestral (abajo, n = 10)."
+#| label: fig-saber11-hist-estudiantes
+#| fig-cap: "Distribución individual del Puntaje Global en Saber 11 2018-1 (unidad: estudiante, n = 458)."
 #| fig-width: 6.5
 #| fig-height: 4
 
@@ -819,12 +834,19 @@ ggplot(icfes_depurado, aes(x = PUNT_GLOBAL)) +
     color = "#B22222", linetype = "dashed", linewidth = 0.8
   ) +
   labs(
-    title = "Promedio municipal de Puntaje Global y tamaño (2018-1)",
+    title = "Distribución del Puntaje Global por estudiante (2018-1)",
     subtitle = "Unidad de análisis: estudiante (n = 458) | Línea roja: media individual",
     x = "Puntaje Global (0 a 500)",
     y = "Número de estudiantes"
   ) +
   theme_minimal()
+```
+
+```{r}
+#| label: fig-saber11-promedio-municipal
+#| fig-cap: "Promedio municipal del Puntaje Global y tamaño observado (unidad: municipio, n = 10)."
+#| fig-width: 6.5
+#| fig-height: 4
 
 # Gráfica B: Gráfico de puntos para los 10 municipios ordenados por promedio
 mcpios_graf <- select(
@@ -849,18 +871,19 @@ ggplot(mcpios_graf, aes(x = media_punt_global, y = etiqueta)) +
   ) +
   xlim(x_base, max(mcpios_graf$media_punt_global) + 25) +
   labs(
-    title = "Promedio municipal del Puntaje Global y tamaño observado (2018-1)",
+    title = "Promedio municipal del Puntaje Global y tamaño (2018-1)",
     subtitle = "Unidad de análisis: municipio (n = 10) | Área del punto proporcional a n",
     x = "Promedio municipal de Puntaje Global",
     y = NULL,
     size = "Estudiantes (n)"
   ) +
-  theme_minimal()
+  theme_minimal() +
+  theme(plot.title.position = "plot")
 ```
 **Interpretación de la Etapa 6:**
 
-* **Sesgo de cobertura fiscal (`N = 127` vs. `n = 10` municipios):** Los `10` municipios con registros en `2018-1` presentan un IDF medio en 2018 de `74.88` (mediana `75.65`), superior en `7.53` puntos al de los `117` municipios sin datos educativos (`67.35`, mediana `67.09`). Este patrón se mantiene en 2017 (`75.90` frente a `68.06` en el total departamental) y en 2016 (`73.13` frente a `66.43`), lo que confirma que el subconjunto observado se concentra en municipios con mayor desempeño fiscal.
-* **Diferencia entre nivel estudiante (`n = 458`) y nivel municipal (`n = 10`):** El promedio individual del Puntaje Global es `264.60` (`DE = 78.35`, mediana `245`), mientras que el promedio simple entre los `10` municipios desciende a `227.22` (`DE = 45.36`, mediana `226.22`). Esta brecha de `37.38` puntos responde a la fuerte desigualdad en los tamaños municipales observados (de `3` estudiantes en Galán a `153` en Floridablanca).
+* **Cobertura educativa incompleta y sesgo de selección (`n = 10` vs. `n = 117` municipios):** Los `10` municipios con registros en Saber 11 (`2018-1`) presentan un IDF medio en 2018 de `74.88` (mediana `75.65`), superior en `7.53` puntos al de los `117` municipios sin datos educativos (`67.35`, mediana `67.09`). Este patrón se mantiene en 2017 (`75.90` frente a `67.39` en los `117` ausentes; brecha de `8.51` puntos) y en 2016 (`73.13` frente a `65.86`; brecha de `7.27` puntos), lo que muestra que el subconjunto observado se concentra en municipios con mayor desempeño fiscal.
+* **Diferencia entre nivel estudiante (`n = 458`) y nivel municipal (`n = 10`):** La distribución individual del Puntaje Global es bimodal y asimétrica a la derecha (`media = 264.60` > `mediana = 245`, `Q1 = 203.25`, `Q3 = 319.75`), impulsada por el grupo de Calendario B. Al promediar los `10` municipios sin ponderar, la media cae a `227.22` (`DE = 45.36`): esta brecha de `37.38` puntos se debe a que la media individual otorga mayor peso a los municipios con más estudiantes observados, los cuales en este subconjunto coinciden con los promedios más altos ($r \approx 0.87$ entre tamaño y puntaje municipal).
 
 
 # Comparaciones por grupos (Etapa 7)
@@ -1026,7 +1049,7 @@ if ("COLE_CALENDARIO" %in% names(icfes_depurado)) {
 }
 ```
 
-**Interpretación (departamento):** En los `127` municipios fiscales, Santander (`87` municipios) y Norte de Santander (`40` municipios) muestran niveles muy cercanos de IDF en 2018 (medias de `68.31` y `67.14`; medianas de `67.37` y `67.05`). En Saber 11 (`2018-1`), los promedios municipales no ponderados también son similares (`227.47` en Santander frente a `226.22` en Norte de Santander), pero a nivel individual Santander alcanza `270.90` frente a `224.37` debido al peso de Floridablanca (`153` de los `396` estudiantes del departamento).
+**Interpretación (departamento):** En el universo fiscal de los `127` municipios, Santander (`87` municipios) y Norte de Santander (`40` municipios) muestran niveles cercanos de IDF en 2018 (medias de `68.31` y `67.14`; medianas de `67.37` y `67.05`). En Saber 11 (`2018-1`), considerando únicamente los municipios observados (`8` en Santander y `2` en Norte de Santander), los promedios municipales no ponderados son casi iguales (`227.47` frente a `226.22`), mientras que a nivel individual Santander alcanza `270.90` frente a `224.37` (`46.53` puntos de brecha) debido al peso de los `3` colegios de Calendario B de Floridablanca (`103` estudiantes con media `384.07`; sin ellos, el promedio individual de Santander baja a `231.12`, apenas `6.75` puntos sobre Norte de Santander).
 
 ```{r}
 #| label: fig-comp-naturaleza-zona
@@ -1115,7 +1138,7 @@ kable(
 )
 ```
 
-**Interpretación (categorías fiscales):** En los `127` municipios, los de Categoría 1 de la Ley 617 (`4` municipios) alcanzan el mayor IDF medio (`79.30`), mientras que los `116` municipios de Categoría 6 promedian `67.17`. Los `10` municipios con registros en Saber 11 se concentran en los estratos fiscales más altos: `6` pertenecen a Categorías 1, 2 o 4 y `9` se ubican en los rangos *Solvente* o *Sostenible* del IDF 2018, mientras que ninguno pertenece al rango *Riesgo* (`10` municipios sin datos educativos).
+**Interpretación (categorías fiscales):** En los `127` municipios, la Categoría 1 de la Ley 617 (clasificación definida por población e ingresos corrientes de libre destinación, con `4` municipios) alcanza el mayor IDF medio (`79.30`), frente a `67.17` en los `116` municipios de Categoría 6. Los `10` municipios con datos en Saber 11 se concentran en los estratos fiscales altos (`9` están en los rangos *Solvente*, `IDF >= 80`, o *Sostenible*, `70 <= IDF < 80`, y ninguno en *Riesgo*, donde hay `10` municipios sin datos educativos). Nótese que en estas tablas la columna *Media Global* corresponde al promedio simple de medias municipales y que los rangos *Solvente* y *Vulnerable* cuentan con un solo municipio observado cada uno.
 
 ---
 
@@ -1127,11 +1150,11 @@ Antes de calcular las correlaciones, conviene precisar una distinción metodoló
 
 * **Perspectiva simultánea o longitudinal (año contra año):** Comparar el IDF de cada vigencia con Saber 11 del mismo año (`2016` con `2016`, `2017` con `2017` y `2018` con `2018`) permitiría observar si ambos indicadores evolucionan en paralelo. Sin embargo, este informe trabaja exclusivamente con la ventana educativa asignada de **2018**, por lo que no mide cambios interanuales en los puntajes.
 
-* **Perspectiva de rezagos temporales (adopción de este estudio):** Las decisiones presupuestales, el saneamiento financiero y la inversión municipal en infraestructura o dotación escolar no producen efectos inmediatos dentro del mismo año calendario, sino que maduran uno o dos años después. Por ello, mantener fijo el promedio municipal de **Saber 11 (2018)** y contrastarlo por separado con el **IDF de 2016** (rezago de 2 años), **2017** (rezago de 1 año) y **2018** (contemporáneo) permite explorar si los municipios con mejor desempeño fiscal previo tienden a registrar mayores puntajes posteriores, manteniendo siempre la interpretación en un plano descriptivo y asociativo.
+* * **Perspectiva de rezagos y año calendario (adopción de este estudio):** Dado que Saber 11 `2018-1` se aplicó en febrero de 2018, el **IDF 2017** representa la última vigencia fiscal completa previa al examen, mientras que el **IDF 2016** captura un rezago de dos años. Es plausible que las decisiones financieras tarden uno o dos años en madurar sobre el entorno escolar, por lo que exploramos descriptivamente ambas vigencias previas junto con el **IDF 2018** (mismo año calendario, aunque ejecutado en su mayor parte después de la prueba de febrero).
 
 ## Evolución del IDF entre 2016 y 2018 en Santander y Norte de Santander (`N = 127`)
 
-Aprovechando que la información fiscal del DNP sí cubre la totalidad de los `127` municipios de ambos departamentos en las tres vigencias, calculamos el cambio acumulado de cada municipio como `cambio_idf = idf_2018 - idf_2016` y comparamos su evolución entre Santander (`68`) y Norte de Santander (`54`).
+Aprovechando que la información fiscal del DNP sí cubre la totalidad de los `127` municipios de ambos departamentos en las tres vigencias, calculamos el cambio acumulado de cada municipio como ` cambio_idf = idf_2018 - idf_2016 ` y comparamos su evolución entre Santander (`68`) y Norte de Santander (`54`).
 
 ```{r}
 #| label: evolucion-idf-2016-2018
@@ -1471,11 +1494,10 @@ kable(
 
 **Interpretación de la Etapa 8:**
 
-**Interpretación de la Etapa 8:**
+* **Evolución del IDF (`2016–2018`, `N = 127`):** El promedio municipal del IDF fue mayor en 2018 que en 2016 en ambos departamentos: Norte de Santander avanzó `+2.72` puntos (`64.42` a `67.14`) y Santander `+0.96` puntos (`67.35` a `68.31`, aunque descendió ligeramente frente a `69.03` en 2017).
+* **Asociación entre IDF y Saber 11 (`n = 10`):** Se observa una correlación lineal positiva moderada sin ponderar tanto en las vigencias previas ($r = 0.652$ en 2016 y $r = 0.631$ en 2017) como en el año calendario 2018 ($r = 0.648$). Al ponderar por estudiantes observados en 2018, sube a $r_w = 0.814$; incluso sin Floridablanca persiste una diferencia entre $r = 0.588$ y $r_w = 0.775$ porque al ponderar pierden peso municipios pequeños alejados de la tendencia, especialmente Betulia (`n = 11`, `IDF = 77.77`, `Global = 177.45`).
 
-* **Evolución del IDF (`2016–2018`, `N = 127`):** Entre 2016 y 2018 el desempeño fiscal mejoró en ambos departamentos, con mayor avance promedio en Norte de Santander (`+2.72` puntos, de `64.42` a `67.14`) que en Santander (`+0.96` puntos, de `67.35` a `68.31`).
-* **Asociación entre IDF y Saber 11 (`n = 10`):** En los 10 municipios completos se observa una correlación lineal positiva moderada sin ponderar tanto con rezagos ($r = 0.652$ en 2016 y $r = 0.631$ en 2017) como en el año contemporáneo ($r = 0.648$ en 2018). Al ponderar por estudiantes observados, la correlación en 2018 sube a $r_w = 0.814$ debido al peso de Floridablanca (`n = 153`, media `335.65` e IDF `81.77`).
-* **Componentes y sensibilidad:** Dentro del IDF 2018, los componentes ligados al tamaño urbano y recaudo —**Capacidad de ahorro** ($r = 0.719$, $r_w = 0.785$) y **Generación de recursos propios** ($r = 0.575$, $r_w = 0.559$)— muestran asociación positiva, mientras que **Dependencia de transferencias** ($r = -0.478$) y **Magnitud de la inversión** ($r = -0.528$) presentan relación inversa. Al excluir municipios con menos de 15 estudiantes (`n = 7`), las correlaciones suben a `0.842` (2016) y `0.874` (2018), confirmando que las muestras pequeñas (como Galán con `n = 3` o Betulia con `n = 11`) introducen alta variabilidad.
+* **Componentes del IDF (2018) y sensibilidad:** En la metodología del DNP, valores más bajos en *1/ Autofinanciación de funcionamiento* ($r = -0.575$) y *3/ Dependencia de transferencias* ($r = -0.478$) indican mejor desempeño fiscal, por lo que sus correlaciones negativas van en la misma dirección que el IDF global, al igual que *6/ Capacidad de ahorro* ($r = 0.719$, $r_w = 0.785$) y *4/ Generación de recursos propios* ($r = 0.575$). El único componente que actúa en sentido contrario es *5/ Magnitud de la inversión* ($r = -0.528$). En los escenarios de sensibilidad, reincorporar los `114` duplicados altera las correlaciones en máximo `0.03` puntos; al retirar los `3` colegios de Calendario B de Floridablanca (`n = 10` municipios), la asociación sigue siendo positiva ($r = 0.623$, $r_w = 0.728$ en 2018); y al excluir municipios con menos de `15` estudiantes (`n = 7`), las correlaciones suben (` r = 0.874 ` y ` rw = 0.895 ` en 2018), mostrando alta sensibilidad al tamaño muestral.
 
 # Discusión crítica, limitaciones y conclusiones (Etapa 9)
 
@@ -1553,19 +1575,18 @@ ggplot(datos_10, aes(x = idf_2018, y = media_punt_global)) +
   theme_minimal()
 ```
 
-El suavizador local (LOESS) evidencia que la relación no es uniformemente creciente en todo el rango del IDF: entre 71 y 80 puntos de IDF los promedios municipales oscilan alrededor de 177–247 puntos, y la pendiente ascendente se pronuncia únicamente en el extremo superior gracias a Floridablanca (IDF = 81.77, Global = 335.65).
+El suavizador local (`LOESS`, sin ponderar por tamaño muestral) se ajusta sobre apenas `10` municipios, por lo que su curvatura debe leerse como una guía exploratoria y no como una relación funcional estable. Dentro del tramo central de `IDF 2018` entre `71` y `80` puntos (`8` municipios), la correlación lineal simple ya es positiva ($r = 0.551$), de modo que la pendiente ascendente no se concentra únicamente en el extremo superior. Sin embargo, Floridablanca (`IDF = 81.77`, `Global = 335.65`, `n = 153`) impulsa el repunte final de la curva, y entre Galán (`IDF = 62.18`) y Pamplona (`IDF = 71.22`) no hay observaciones intermedias, por lo que ese tramo inicial es una interpolación sin datos.
 
 ## Riesgos metodológicos e interpretación crítica
 
-1. Variables de confusión (confounding): El nivel de urbanización, el tamaño económico del municipio (Categoría Ley 617) y el nivel socioeconómico de las familias influyen simultáneamente sobre ambos indicadores: las ciudades grandes generan más ingresos propios (elevando su IDF) y al mismo tiempo concentran colegios privados de alto costo y familias con mayor capital educativo (elevando el promedio en Saber 11).
+1. **Posibles variables de confusión no controladas:** Este análisis descriptivo no controla a nivel municipal el grado de urbanización, la estructura económica ni el nivel socioeconómico de las familias. Una hipótesis plausible —que estos datos no permiten comprobar— es que los municipios de mayor tamaño económico (Categoría 1 de la Ley 617, con IDF 2018 medio de `79.30` frente a `67.17` en Categoría 6) concentren simultáneamente mayor recaudo propio y mayor oferta privada de alto desempeño. Aunque la base del ICFES contiene variables familiares (`FAMI_*`, con `5.02%` a `8.30%` de faltantes), estas no se agregaron a nivel municipal.
+2. **Falacia ecológica:** Todas las correlaciones de la Etapa 8 se calculan sobre **promedios municipales agregados** (`n = 10`), no sobre estudiantes individuales (`n = 458`). Inferir que un estudiante obtendrá un mejor puntaje por estudiar en un municipio con mayor IDF constituye una **falacia ecológica**. De hecho, las diferencias entre municipios explican alrededor del `46%` de la varianza total del Puntaje Global individual (`DE ≈ 58` puntos dentro de los municipios frente a `DE = 45.36` entre promedios municipales), y el código DIVIPOLA corresponde a la ubicación del colegio (`COLE_COD_MCPIO_UBICACION`), no necesariamente al lugar de residencia del estudiante.
+3. **Efecto de composición y ponderación (distinto de una paradoja de Simpson):** Entre los municipios observados, Santander supera a Norte de Santander por `46.53` puntos a nivel estudiante (`270.90` frente a `224.37`), pero ambos departamentos son prácticamente iguales al promediar sus municipios sin ponderar (`227.47` frente a `226.22`). Este cambio no constituye una paradoja de Simpson: en Simpson la comparación se invierte al estratificar dentro de los niveles de una tercera variable, mientras que aquí cada municipio está anidado en un único departamento y lo que cambia es la ponderación por tamaño muestral. El `99.1%` de los estudiantes observados (`454` de `458`) pertenece a colegios `NO OFICIAL` con resultados muy heterogéneos (desde `205.57` en zona rural hasta `384.07` en los tres colegios de Calendario B de Floridablanca); al retirar esos tres colegios, la brecha departamental individual cae a `6.75` puntos (`231.12` frente a `224.37`).
+4. **Correlación frente a causalidad:** Obtener correlaciones positivas tanto con las vigencias previas (`2016`, $r = 0.652$; `2017`, $r = 0.631$) como con el año calendario `2018` ($r = 0.648$, ejecutado mayormente después del examen de febrero) no demuestra causalidad. No existen puntajes de `2016` y `2017` para medir evolución educativa; el IDF no mide gasto directo en calidad escolar; el `99.1%` de los estudiantes evaluados asiste a colegios privados no financiados por el presupuesto municipal; y *Magnitud de la inversión* se correlaciona negativamente con los puntajes ($r = -0.528$).
 
-2. Falacia ecológica: Todas las correlaciones de la Etapa 8 están calculadas sobre promedios municipales agregados (n = 10). Inferir a partir de ellas que un estudiante individual obtendrá mejor puntaje simplemente por residir en un municipio con mayor IDF constituye una falacia ecológica, pues la variabilidad interna entre colegios y estudiantes dentro de un mismo municipio (por ejemplo, entre colegios oficiales y privados) supera ampliamente las diferencias entre promedios municipales.
+## Limitaciones del estudio y conclusiones
 
-3. Paradoja de Simpson y agregación por grupos: Como se comprobó en la Etapa 7, al agregar todos los estudiantes por departamento, Santander supera a Norte de Santander por 46.53 puntos (270.90 frente a 224.37), pero al desagregar a nivel municipal simple ambos departamentos son prácticamente iguales (227.47 frente a 226.22). De manera análoga, la asociación positiva aparente a nivel municipal puede invertirse o desaparecer al estratificar por naturaleza del colegio (OFICIAL vs. NO OFICIAL) o calendario académico (A vs. B).
-
-4. Correlación frente a causalidad: Aunque se evaluaron rezagos temporales de uno (2017) y dos años (2016), una correlación positiva no demuestra causalidad. En este subconjunto (2018-1), el 99,1% de los estudiantes evaluados pertenece a colegios privados (NO OFICIAL), los cuales no se financian con el presupuesto municipal que mide el IDF; además, el componente de Magnitud de la inversión tuvo correlación negativa con los puntajes.
-
-
-
-
-
+1. **Limitación por cobertura parcial y sesgo de selección:** Saber 11 figura únicamente en el periodo `2018-1` (febrero de 2018) y en `10` de los `127` municipios de ambos departamentos. Dado que esos `10` municipios registran un IDF 2018 medio (`74.88`) superior en `7.53` puntos al de los `117` municipios sin datos educativos (`67.35`), los hallazgos educativos no son extrapolables al total de Santander y Norte de Santander. Los datos no permiten comprobar la causa de esa ausencia; una hipótesis plausible es que el periodo `2018-2` no esté incluido en el archivo fuente disponible.
+2. **Limitación por composición institucional:** El `99.1%` de los `458` estudiantes únicos (`454`) pertenece a colegios `NO OFICIAL` (`393` urbanos y `61` rurales) y solo `4` al sector `OFICIAL` (`0` en zona rural), por lo que el estudio no describe el desempeño de la educación pública ni del sector rural oficial.
+3. **Balance de la asociación descriptiva:** Dentro del subconjunto observado (`n = 10`), el IDF y el promedio municipal de Puntaje Global presentan una asociación lineal positiva moderada sin ponderar ($r = 0.652$ en 2016, $r = 0.631$ en 2017 y $r = 0.648$ en 2018) y mayor al ponderar por estudiantes ($r_w = 0.654$, $0.659$ y $0.814$, respectivamente). La asociación conserva signo positivo al retirar a Floridablanca ($r = 0.588$ y $r_w = 0.775$ en 2018) o al excluir sus tres colegios de Calendario B ($r = 0.623$ y $r_w = 0.728$ en 2018), pero oscila ampliamente según los municipios incluidos (desde $r = 0.588$ sin Floridablanca hasta $r = 0.874$ y $r_w = 0.895$ en 2018 al excluir municipios con menos de `15` estudiantes), reflejando alta sensibilidad con apenas `10` municipios.
+4. **Alcance final del ejercicio:** Los resultados deben leerse estrictamente como asociaciones descriptivas y exploratorias en el subconjunto observado: no constituyen evidencia de causalidad del desempeño fiscal sobre el rendimiento académico. Una hipótesis plausible —no comprobada con estos datos— es que ambos indicadores compartan un contexto urbano y socioeconómico común en los municipios evaluados.
