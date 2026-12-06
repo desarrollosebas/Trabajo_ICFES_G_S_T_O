@@ -1,0 +1,36 @@
+% Paleta del informe
+\definecolor{AzulInforme}{HTML}{003478}
+\definecolor{RojoInforme}{HTML}{980027}
+\definecolor{RojoEnlace}{HTML}{C34444}
+\definecolor{FondoTabla}{HTML}{FFC400}
+
+% Portada con las tres franjas de la bandera de Colombia
+\newcommand{\franjaportada}[3]{%
+  \noindent\colorbox{#1}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+    \centering\color{#2}#3\par}}\par}
+\makeatletter
+\renewcommand{\maketitle}{%
+  \begingroup
+  \setlength{\parindent}{0pt}\setlength{\parskip}{0pt}%
+  \setlength{\fboxsep}{7pt}%
+  \def\and{\unskip\space\textbullet\space\ignorespaces}%
+  \franjaportada{FondoTabla}{AzulInforme}{\sffamily\bfseries\LARGE\strut\@title\strut}%
+  \franjaportada{AzulInforme}{white}{\sffamily\large\strut\@subtitle\strut}%
+  \franjaportada{RojoInforme}{white}{\sffamily\normalsize\@author\par\smallskip\small\@date}%
+  \endgroup\medskip}
+\makeatother
+
+\addtokomafont{section}{\color{AzulInforme}}
+\addtokomafont{subsection}{\color{RojoInforme}}
+\addtokomafont{subsubsection}{\color{AzulInforme}}
+\addtokomafont{sectionentry}{\color{AzulInforme}}
+\usepackage{colortbl}
+\AtBeginDocument{\hypersetup{linkcolor=RojoEnlace,urlcolor=RojoEnlace,linktoc=all}}
+\AtBeginDocument{\let\reglatablas\toprule\renewcommand{\toprule}{\arrayrulecolor{AzulInforme}\reglatablas\rowcolor{FondoTabla}}}
+\usepackage{booktabs} 
+\usepackage{longtable}
+\usepackage{float}
+\usepackage{etoolbox}
+\AtBeginEnvironment{tabular}{\small}
+\AtBeginEnvironment{longtable}{\small}
+\setlength{\tabcolsep}{4.5pt}
