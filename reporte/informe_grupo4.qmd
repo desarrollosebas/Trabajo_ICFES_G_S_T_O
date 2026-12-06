@@ -24,6 +24,7 @@ execute:
 
 ```{r}
 #| label: limpieza
+# Empieza con el entorno de trabajo vacío. Si ejecutas este bloque en la consola, rm() también elimina los objetos que tengas allí.
 rm(list = ls())
 ```
 
@@ -36,7 +37,13 @@ Para responderla se integran dos fuentes oficiales a nivel municipal:
 
 * **Prueba Saber 11 (ICFES, año 2018):** Examen estandarizado de finalización de la educación media en Colombia. La base de microdatos (`icfes.RData`) fue **suministrada directamente por el profesor** como insumo oficial del curso; esta misma base histórica puede consultarse y descargarse públicamente en el [*Portal Nacional de Datos Abiertos — «Resultados únicos Saber 11»*](https://www.datos.gov.co/Educaci-n/Resultados-nicos-Saber-11/kgxf-xxbe/about_data). Evalúa cinco áreas (*Lectura Crítica*, *Matemáticas*, *Ciencias Naturales*, *Sociales y Ciudadanas* e *Inglés*) y calcula un **Puntaje Global** en escala de `0` a `500` puntos. Se aplica dos veces al año (`2018-1` en febrero, dirigido principalmente a colegios de Calendario B, y `2018-2` en agosto, dirigido al Calendario A). El año `2018` corresponde a la regla de asignación del Grupo 4 según el último dígito de las cédulas de los integrantes (`7 + 3 + 0 + 4 = 14` → dígito `4 = 2018`).
 * **Índice de Desempeño Fiscal — IDF (DNP, vigencias 2016, 2017 y 2018):** Indicador sintético en escala de `0` a `100` puntos publicado en el [*Portal CIFFIT de Desempeño Fiscal del DNP*](https://ciffit.dnp.gov.co/CIFFIT/DesempenoFiscal), que mide la gestión financiera de cada municipio a partir de seis componentes: (1) autofinanciación de los gastos de funcionamiento (`gasto funcionamiento / ICLD`), (2) respaldo o magnitud del servicio de la deuda (`servicio de la deuda / ingresos disponibles`), (3) dependencia de las transferencias de la Nación y regalías (`transferencias + regalías / ingresos totales`), (4) generación de recursos propios (`ingresos tributarios / ingresos corrientes`), (5) magnitud de la inversión (`inversión / gasto total`) y (6) capacidad de ahorro (`ahorro corriente / ingresos corrientes`). De acuerdo con los anexos oficiales del DNP (2016–2018), un valor **menor** en los componentes **1, 2 y 3** refleja menor carga o dependencia fiscal (mejor desempeño en esa dimensión), mientras que en los componentes **4, 5 y 6** un valor **mayor** es favorable.
-* **Horizonte temporal del cruce:** Se contrasta el promedio municipal de Saber 11 (`2018-1`, aplicado en febrero de 2018) frente al **IDF 2017** (última vigencia fiscal completa previa al examen), el **IDF 2016** (rezago de dos años) y el **IDF 2018** (mismo año calendario, aunque su ejecución fiscal abarca en su mayor parte meses posteriores a la prueba de febrero).
+* **Horizonte temporal del cruce:** Se contrasta el promedio municipal de Saber 11 (`2018-1`) frente al desempeño fiscal municipal (**IDF**) en las vigencias **2016**, **2017** y **2018**.
+
+## Limitaciones del estudio
+
+1. **Limitación por cobertura parcial y sesgo de selección:** Saber 11 figura únicamente en el periodo `2018-1` y en `10` de los `127` municipios de ambos departamentos, los cuales presentan un IDF promedio superior al de los `117` municipios sin registros educativos; por ello, los hallazgos académicos no son extrapolables al total de Santander y Norte de Santander. Como se comprobó en la auditoría de cobertura, la base `icfes.RData` suministrada para el curso (equivalente al conjunto público [*«Resultados únicos Saber 11» en Datos Abiertos*](https://www.datos.gov.co/Educaci-n/Resultados-nicos-Saber-11/kgxf-xxbe/about_data)) no incluye el periodo `2018-2` (`20182`/`20184`), dejando sin datos a los municipios donde predomina el Calendario A.
+
+2. **Limitación por composición institucional:** El `99.1%` de los `458` estudiantes únicos (`454`) pertenece a colegios `NO OFICIAL` (`393` urbanos y `61` rurales) y solo `4` al sector `OFICIAL` (`0` en zona rural), por lo que el estudio no describe el desempeño de la educación pública ni del sector rural oficial.
 
 ## Decisión metodológica sobre la medición del IDF (2016–2018)
 
@@ -45,6 +52,7 @@ El DNP modificó la metodología del IDF a partir de la vigencia 2020 (introduci
 ```{r}
 #| label: setup
 #| include: false
+# Las funciones de este bloque se definen una vez y se reutilizan en los diagramas de medias.
 library(here)
 library(dplyr)
 library(readxl)
@@ -52,6 +60,51 @@ library(tidyr)
 library(knitr)
 library(ggplot2)
 paleta_bandera <- c("#003478", "#BE263A", "#FFC400", "#477AC0", "#980027", "#B38400")
+
+# Función auxiliar para calcular medias e IC 95% por grupo (diagramas de medias)
+calcular_medias_ic <- function(df, col_grupo, col_valor, nombre_criterio = NULL) {
+  sub <- df[!is.na(df[[col_valor]]), ]
+  res <- sub |>
+    group_by(grupo = .data[[col_grupo]]) |>
+    summarise(
+      n = n(),
+      media = mean(.data[[col_valor]]),
+      de = ifelse(n > 1, sd(.data[[col_valor]]), NA_real_),
+      ee = de / sqrt(n),
+      t_crit = ifelse(n > 1, qt(0.975, df = n - 1), NA_real_),
+      ic_inf = media - t_crit * ee,
+      ic_sup = media + t_crit * ee,
+      .groups = "drop"
+    )
+  if (!is.null(nombre_criterio)) {
+    res$criterio <- nombre_criterio
+  }
+  res
+}
+
+# Función auxiliar para graficar diagramas de medias con IC 95%
+graficar_medias_ic <- function(df_medias, titulo, subtitulo, eje_y,
+                               ancho_barra = 0.2, facetas = FALSE,
+                               linea_cero = FALSE) {
+  p <- ggplot(df_medias, aes(x = grupo, y = media))
+  if (linea_cero) {
+    p <- p + geom_hline(yintercept = 0, linetype = "dashed", color = "#666666")
+  }
+  p <- p +
+    geom_errorbar(
+      aes(ymin = ic_inf, ymax = ic_sup),
+      width = ancho_barra, linewidth = 0.8, color = "#003478", na.rm = TRUE
+    ) +
+    geom_point(size = 2.6, color = "#BE263A") +
+    labs(title = titulo, subtitle = subtitulo, x = NULL, y = eje_y) +
+    theme_minimal()
+  if (facetas) {
+    p <- p +
+      facet_wrap(~ criterio, scales = "free_x", ncol = 3) +
+      theme(axis.text.x = element_text(angle = 20, hjust = 1, size = 8))
+  }
+  p
+}
 
 # Verificar la carpeta raíz del proyecto
 here()
@@ -61,14 +114,13 @@ here()
 
 # Extracción del subconjunto ICFES 
 
-La base de datos icfes.RData (suministrada por el profesor para el desarrollo del trabajo) contiene `7.109.704` registros y `51` columnas (aproximadamente `3,2 GB` en memoria RAM). Para que el proyecto sea liviano, rápido y reproducible para los cuatro integrantes sin recargar 7 millones de filas cada vez que se compila este informe, en el archivo `.qmd` queda documentada la rutina de extracción (`#| eval: false`) del subconjunto de **2018** para colegios ubicados en **Santander (`68`)** y **Norte de Santander (`54`)** y guardando el resultado en `datos/procesados/icfes_grupo4_2018.rds`.
-
-> **Nota técnica:** El bloque de extracción permanece inactivo durante el renderizado (`#| eval: false`) para evitar leer `icfes.RData` en cada compilación del PDF una vez generado el archivo `.rds`.
+La base original `datos/originales/icfes.RData` (suministrada por el profesor) reúne `7.109.704` registros y `51` columnas (aproximadamente `3,2 GB` en memoria RAM). Para mantener el proyecto ágil y reproducible sin recargar el archivo completo en cada compilación del PDF, el siguiente bloque (`#| eval: false`) documenta el filtro aplicado para extraer el año **2018** en **Santander (`68`)** y **Norte de Santander (`54`)** hacia `datos/procesados/icfes_grupo4_2018.rds`, archivo liviano que alimenta el resto del informe.
 
 ```{r}
 #| label: extraccion-icfes
 #| eval: false
 
+# Para reconstruir el subconjunto desde el archivo original, ejecuta este bloque una vez. Las compilaciones posteriores leen el RDS guardado.
 # 1. Crear un espacio aparte en memoria para no sobrescribir objetos
 entorno_icfes <- new.env() #se pueden guardar objetos, como variables, sin mezclarlos directamente con los del entorno principal. 
 
@@ -140,6 +192,7 @@ La tabla muestra las primeras ocho filas del archivo procesado, antes de retirar
 #| label: tbl-vista-inicial-saber11
 #| tbl-cap: "Vista de los registros iniciales de Saber 11 del periodo 20181."
 
+# icfes_bruto conserva todas las filas. Las selecciones y recortes que hacemos sobre vista_inicial solo preparan la tabla de muestra.
 # Cargar el subconjunto y elegir las columnas para la vista.
 icfes_bruto <- readRDS(here("datos", "procesados", "icfes_grupo4_2018.rds"))
 vista_inicial <- select(
@@ -164,6 +217,7 @@ La siguiente tabla muestra los datos de las ubicaciones y caracteristicas de los
 #| label: tbl-vista-inicial-colegios
 #| tbl-cap: "Ubicación y características de los colegios."
 
+# La vista permite reconocer las variables del establecimiento antes de usarlas para agrupar estudiantes por sector y zona.
 # Seleccionar características del colegio sin mostrar identificadores.
 vista_colegios <- select(
   icfes_bruto,
@@ -180,6 +234,7 @@ kable(vista_colegios, booktabs = TRUE)
 ```{r}
 #| label: cargar-subconjunto-icfes
 #| include: false
+# as.numeric() permite calcular medias y diferencias en puntos. Los códigos geográficos se conservan como identificadores.
 # Convertir puntajes de texto (chr) a número (numeric)
 icfes_bruto$PUNT_GLOBAL <- as.numeric(icfes_bruto$PUNT_GLOBAL)
 icfes_bruto$PUNT_LECTURA_CRITICA <- as.numeric(icfes_bruto$PUNT_LECTURA_CRITICA)
@@ -267,6 +322,7 @@ En la tabla, **N bruto** cuenta las filas iniciales y **N dep.** las filas despu
 ```{r}
 #| label: duplicados-colegios-floridablanca
 
+# Cada fila de filas_repetidas representa una copia adicional. El primer registro de cada conjunto de copias queda fuera del conteo.
 # 1. Guardar las filas que son copias de una fila anterior.
 filas_repetidas <- icfes_bruto[duplicated(icfes_bruto), ]
 
@@ -305,6 +361,7 @@ kable(
 ```{r}
 #| label: duplicados-colegios-betulia
 
+# La frecuencia del consecutivo en la base bruta permite ver cuántas veces aparecía el mismo identificador antes de depurar.
 # 1. Elegir las copias de Betulia de la tabla creada en el bloque anterior.
 copias_betulia <- filter(filas_repetidas, COLE_COD_MCPIO_UBICACION == "68092")
 
@@ -353,6 +410,7 @@ Calculamos los valores faltantes (`NA`) sobre los `572` registros originales y s
 ```{r}
 #| label: tabla-faltantes-antes
 
+# 1. Elegimos las columnas cuya cobertura queremos comparar antes de calcular promedios municipales.
 variables_auditoria <- c(
   "PERIODO", "ESTU_CONSECUTIVO", "ESTU_ESTADOINVESTIGACION",
   "COLE_COD_DEPTO_UBICACION", "COLE_COD_MCPIO_UBICACION",
@@ -364,6 +422,7 @@ variables_auditoria <- c(
   "FAMI_TIENEINTERNET", "FAMI_TIENECOMPUTADOR"
 )
 
+# 2. is.na() marca los valores ausentes y colSums() los cuenta por columna. Repetimos el conteo con las copias eliminadas.
 na_bruto <- colSums(is.na(icfes_bruto[, variables_auditoria]))
 na_depurado <- colSums(is.na(icfes_depurado[, variables_auditoria]))
 
@@ -394,6 +453,7 @@ kable(
 **Interpretación:** Las variables clave del análisis (`PERIODO`, identificador `ESTU_CONSECUTIVO`, códigos geográficos, naturaleza/área del colegio y los seis puntajes de Saber 11) presentan **`0` valores faltantes** tanto antes como después de eliminar duplicados. Los `NA` se concentran exclusivamente en `COLE_BILINGUE` (`37.99%` tras depurar), `COLE_CARACTER` (`15.50%`) y las variables socioeconómicas familiares (`FAMI_*`, entre `5.02%` y `8.30%`). Por tanto, no es necesario eliminar registros completos por faltantes.
 ```{r}
 #| label: verificar-estado-inv
+# Agrupamos por estado del registro para saber cuántos estudiantes depurados tienen cada etiqueta de investigación.
 tabla_estado_inv <- summarise(
   group_by(icfes_depurado, ESTU_ESTADOINVESTIGACION),
   n = n(),
@@ -422,6 +482,7 @@ Los archivos fiscales (`Anexos_Desempeno_Fiscal_2016_22012018.xlsx`, `Anexos_Des
 ```{r}
 #| label: cargar-limpiar-idf
 #| include: false
+# Usamos una misma función para que los campos de las tres vigencias puedan compararse aunque provengan de hojas distintas.
 # Función sencilla para leer y estandarizar cada vigencia del IDF
 leer_idf_anio <- function(nombre_archivo, nombre_hoja, anio, col_depto) {
   ruta <- here("datos", "originales", nombre_archivo)
@@ -511,6 +572,7 @@ Comprobamos dos riesgos clásicos de las uniones por nombre: (1) el mismo códig
 ```{r}
 #| label: coherencia-divipola
 
+# Comprobar ambas direcciones ayuda a detectar tanto variantes de escritura como nombres compartidos por municipios diferentes.
 # 1. Mismo código con distinto nombre entre ICFES y DNP
 nombres_icfes <- unique(icfes_depurado[, c(
   "COLE_COD_DEPTO_UBICACION", "COLE_DEPTO_UBICACION",
@@ -570,6 +632,7 @@ Calculamos cada promedio municipal directamente a partir de los `458` puntajes i
 ```{r}
 #| label: agregacion-saber11
 #| include: false
+# Cada grupo reúne estudiantes por la ubicación del colegio. Al resumirlo obtenemos una fila municipal con conteos y promedios.
 saber11_mcpio_2018 <- summarise(
   group_by(
     icfes_depurado,
@@ -611,6 +674,7 @@ Usamos `left_join()` partiendo de los `127` municipios del DNP para **no ocultar
 ```{r}
 #| label: integracion-bases
 #| include: false
+# El código municipal enlaza las fuentes. Partimos de la cobertura fiscal para que también aparezcan municipios sin resultados educativos.
 # 1. Base fiscal larga (municipio-año: 2016, 2017 y 2018)
 idf_santanderes_2016_2018 <- bind_rows(
   idf_2016,
@@ -678,6 +742,7 @@ saveRDS(
 ```{r}
 #| label: tabla-resumen-integrada
 
+# Filtramos los municipios con Saber 11 y los ordenamos por número de evaluados para leer ambas tablas en el mismo orden.
 vista_completa <- filter(base_integrada_2018, tiene_saber11)
 vista_completa <- arrange(vista_completa, desc(n_estudiantes))
 
@@ -722,6 +787,7 @@ Verificamos los valores faltantes (`NA`) una vez realizada la agregación munici
 ```{r}
 #| label: tabla-faltantes-despues
 
+# Los dos conteos usan denominadores distintos: municipios con puntajes y municipios de la base fiscal integrada.
 # 1. Faltantes en la tabla municipal de Saber 11 (n = 10)
 vars_s11_mpio <- c(
   "codigo_dane", "n_estudiantes", "n_colegios",
@@ -771,6 +837,7 @@ Comparamos primero la distribución del **Índice de Desempeño Fiscal (IDF)** e
 ```{r}
 #| label: descriptivo-idf-grupos
 #| results: asis
+# Usamos los mismos estadísticos en los tres grupos para comparar el IDF de los municipios con y sin cobertura educativa.
 # Separar los grupos municipales en base_integrada_2018
 todos_mcpios <- base_integrada_2018
 con_saber11 <- filter(base_integrada_2018, tiene_saber11 == TRUE)
@@ -841,6 +908,7 @@ cat("\\endgroup\n")
 #| fig-width: 6.5
 #| fig-height: 4.5
 
+# 1. bw.nrd0() elige el ancho de banda de la densidad y la regla de Sturges fija el número de clases del histograma.
 bw_idf <- round(bw.nrd0(todos_mcpios$idf_2018), 2)
 k_idf <- nclass.Sturges(todos_mcpios$idf_2018)
 
@@ -876,6 +944,7 @@ ggplot(todos_mcpios, aes(x = idf_2018)) +
 #| fig-width: 6.5
 #| fig-height: 3.6
 
+# Cada caja resume el IDF de un grupo de cobertura. La línea central permite comparar sus medianas.
 base_integrada_2018$grupo_cobertura <- ifelse(
   base_integrada_2018$tiene_saber11,
   "Con Saber 11 (n = 10)",
@@ -899,6 +968,24 @@ ggplot(
   theme(legend.position = "none")
 ```
 
+```{r}
+#| label: fig-medias-idf-cobertura
+#| fig-cap: "Diagrama de medias e intervalos de confianza del 95% del IDF 2018 según disponibilidad en Saber 11 (unidad: municipio)."
+#| fig-width: 6.5
+#| fig-height: 3.2
+
+# Calculamos la media y su intervalo dentro de cada grupo de cobertura y pasamos ese resumen a la función de dibujo.
+medias_idf_cob <- calcular_medias_ic(base_integrada_2018, "grupo_cobertura", "idf_2018")
+graficar_medias_ic(
+  medias_idf_cob,
+  titulo = "Diagrama de medias del IDF (2018) por disponibilidad de Saber 11",
+  subtitulo = "Punto rojo: media muestral | Barras azules: IC 95% (t de Student)",
+  eje_y = "Media del IDF 2018"
+)
+```
+
+**Interpretación (sesgo de cobertura):** El diagrama de medias respalda lo observado en las cajas: los intervalos de confianza al `95%` para los municipios con Saber 11 (`74.88`; IC `95%` `[70.84, 78.92]`) y sin Saber 11 (`67.35`; IC `95%` `[66.21, 68.48]`) **no se traslapan**, confirmando que el subconjunto observado en `2018-1` tiene un desempeño fiscal promedio superior al resto del universo departamental (`+7.53` puntos).
+
 ## Frecuencias de Rango del IDF 2018 (y nota sobre Dotaciones Iniciales)
 
 Dado que los anexos `2016–2018` del DNP no contienen la tipología de *Dotaciones Iniciales (`C`, `G1–G5`)* (introducida posteriormente en el Nuevo IDF), presentamos la distribución de frecuencias absolutas y porcentuales según el **Rango de Clasificación oficial del IDF 2018** para el universo (`N = 127`) y el subconjunto observado (`n = 10`).
@@ -906,6 +993,7 @@ Dado que los anexos `2016–2018` del DNP no contienen la tipología de *Dotacio
 ```{r}
 #| label: tabla-frecuencias-rango-idf
 
+# Agrupamos los municipios por el rango fiscal registrado en el anexo para calcular cuántos y qué porcentaje pertenecen a cada rango.
 frec_rango <- summarise(
   group_by(base_integrada_2018, rango_idf_2018),
   N_total = n(),
@@ -935,6 +1023,7 @@ Para evitar mezclar niveles de agregación, presentamos por separado los estadí
 #| label: descriptivos-saber11-niveles
 #| results: asis
 
+# En la primera tabla cada estudiante aporta un dato. En la segunda, cada municipio aporta su promedio, aunque los tamaños sean distintos.
 # 1. Nivel estudiante (n = 458 registros depurados)
 tabla_desc_estudiantes <- bind_rows(
   resumir_numerica(icfes_depurado$PUNT_GLOBAL, "Puntaje Global"),
@@ -985,6 +1074,7 @@ cat("\\endgroup\n")
 ```{r}
 #| label: verificacion-atipicos-iqr
 
+# 1. Calculamos los cuartiles y usamos 1,5 veces su distancia para fijar los límites inferior y superior de Tukey.
 detectar_atipicos <- function(valores, etiquetas, nombre_var) {
   q1 <- as.numeric(quantile(valores, 0.25))
   q3 <- as.numeric(quantile(valores, 0.75))
@@ -1007,6 +1097,7 @@ detectar_atipicos <- function(valores, etiquetas, nombre_var) {
   )
 }
 
+# 2. Aplicamos la misma regla a cada variable y nivel para identificar qué observaciones quedan fuera de los límites.
 tabla_atipicos <- bind_rows(
   detectar_atipicos(todos_mcpios$idf_2018, todos_mcpios$mcpio_dnp, "IDF 2018 (N = 127 mpios.)"),
   detectar_atipicos(con_saber11$media_punt_global, con_saber11$mcpio_dnp, "Media Punt. Global (n = 10 mpios.)"),
@@ -1031,6 +1122,7 @@ kable(
 #| fig-width: 6.5
 #| fig-height: 4.4
 
+# La regla de Freedman-Diaconis usa la dispersión y el número de estudiantes para elegir las clases. El ancho de banda controla el suavizado de la curva.
 bw_est <- round(bw.nrd0(icfes_depurado$PUNT_GLOBAL), 2)
 k_est <- nclass.FD(icfes_depurado$PUNT_GLOBAL)
 
@@ -1066,6 +1158,7 @@ ggplot(icfes_depurado, aes(x = PUNT_GLOBAL)) +
 #| fig-width: 6.5
 #| fig-height: 4.3
 
+# Cada valor es el promedio de un municipio. Calculamos las clases y el ancho de banda con estos promedios para representar la distribución municipal.
 bw_mpio <- round(bw.nrd0(con_saber11$media_punt_global), 2)
 k_mpio <- nclass.Sturges(con_saber11$media_punt_global)
 
@@ -1101,6 +1194,7 @@ ggplot(con_saber11, aes(x = media_punt_global)) +
 #| fig-width: 6.5
 #| fig-height: 3.8
 
+# Ordenamos los municipios por puntaje y usamos el tamaño del punto para mostrar cuántos estudiantes sostienen cada promedio.
 mcpios_graf <- select(
   con_saber11, mcpio_dnp, n_estudiantes, media_punt_global
 )
@@ -1139,6 +1233,7 @@ ggplot(mcpios_graf, aes(x = media_punt_global, y = etiqueta)) +
 #| fig-width: 6.5
 #| fig-height: 3.5
 
+# Ordenamos los municipios por cantidad de evaluados para identificar los promedios que dependen de muy pocos estudiantes.
 tam_graf <- arrange(con_saber11, n_estudiantes)
 tam_graf$mcpio_ord <- factor(tam_graf$mcpio_dnp, levels = tam_graf$mcpio_dnp)
 
@@ -1158,7 +1253,7 @@ ggplot(tam_graf, aes(x = n_estudiantes, y = mcpio_ord)) +
 **Interpretación del análisis univariado:**
 
 * **Forma, asimetría y atípicos del IDF 2018 (`N = 127`):** El IDF 2018 presenta una distribución unimodal con asimetría positiva moderada ($g_1 = 0.54$, `media = 67.94 > mediana = 67.26`) y ligero achatamiento ($g_2 = -0.49$, `RIC = 9.39`), sin atípicos bajo la regla `1,5·RIC` (`0` casos fuera de `[48.51, 86.06]`). Por rangos oficiales del DNP, el `61.4%` (`78` municipios) está en *Vulnerable*, `25.2%` (`32`) en *Sostenible*, `7.9%` (`10`) en *Riesgo* y `5.5%` (`7`) en *Solvente*.
-* **Cobertura educativa incompleta y sesgo de selección (`n = 10` vs. `n = 117`):** Los `10` municipios con Saber 11 (`2018-1`) registran un IDF medio de `74.88` (mediana `75.65`), superior en `7.53` puntos al de los `117` ausentes (`67.35`, mediana `67.09`); el `90%` (`9` de `10`) se ubica en *Sostenible* o *Solvente*.
+* **Cobertura educativa incompleta y sesgo de selección (`n = 10` vs. `n = 117`):** Como se evidenció en las gráficas de cobertura y su diagrama de medias, los `10` municipios con Saber 11 (`2018-1`) exhiben un desempeño fiscal superior al de los `117` ausentes, al punto de que el `90%` (`9` de `10`) se ubica en los rangos *Sostenible* o *Solvente*.
 * **Puntaje Global individual (`n = 458`) y municipal (`n = 10`):** A nivel estudiante, la distribución es **bimodal** y asimétrica a la derecha ($g_1 = 0.70$, $g_2 = -0.56$, `media = 264.60 > mediana = 245.00`, `RIC = 116.00`), con un pico principal en torno a `210–230` puntos y un segundo pico cercano a `380–400` puntos correspondiente a los tres colegios privados de Calendario B de Floridablanca (`0` atípicos individuales). En contraste, los promedios municipales (`n = 10`) muestran asimetría derecha marcada ($g_1 = 1.30$, $g_2 = 1.35$, `RIC = 48.65`) y presentan **un atípico superior: Floridablanca (`335.65`)**, por encima de `314.51`.
 * **Relevancia de la distribución de `n_estudiantes`:** Los tamaños oscilan de `3` (Galán) a `153` estudiantes (Floridablanca), siendo Floridablanca (`153`) y Bucaramanga (`109`) atípicos superiores por encima de `102` ($g_1 = 1.33$). Como la variabilidad de una media muestral decrece con el tamaño ($\text{EE}(\bar{x}) = s/\sqrt{n}$), los promedios de municipios muy pequeños como Galán ($n=3$) o Betulia ($n=11$) son mucho más inestables ante pocos puntajes extremos que los de ciudades grandes, por lo que no deben tratarse con igual precisión que Floridablanca o Bucaramanga.
 
@@ -1174,6 +1269,7 @@ Comparamos primero los resultados entre ambos departamentos separando estrictame
 ```{r}
 #| label: comp-departamento
 
+# Calculamos por separado los resúmenes fiscales, educativos municipales e individuales porque cada uno tiene una unidad de observación distinta.
 # 1. Nivel municipal: IDF 2018 en los 127 municipios por departamento
 
 grupos_depto_idf <- group_by(base_integrada_2018, cod_depto, depto_dnp)
@@ -1259,6 +1355,7 @@ Examinamos las diferencias según la naturaleza (OFICIAL frente a NO OFICIAL) y 
 
 ```{r}
 #| label: comp-naturaleza-zona
+# La malla de sector y zona conserva las combinaciones con cero estudiantes. Así podemos distinguir una celda vacía de un grupo con puntaje bajo.
 # 1. Crear una tabla completa con las 4 combinaciones posibles de Naturaleza x Zona
 combinaciones_colegio <- expand.grid(
   COLE_NATURALEZA = sort(unique(icfes_depurado$COLE_NATURALEZA)),
@@ -1334,6 +1431,7 @@ if ("COLE_CALENDARIO" %in% names(icfes_depurado)) {
 #| fig-width: 6.5
 #| fig-height: 3.8
 
+# Las cajas comparan la distribución de puntajes individuales en las combinaciones de sector y zona observadas.
 icfes_depurado$grupo_colegio <- paste0(
   icfes_depurado$COLE_NATURALEZA, "\n(", icfes_depurado$COLE_AREA_UBICACION, ")"
 )
@@ -1355,13 +1453,30 @@ ggplot(
   theme_minimal()
 ```
 
-**Interpretación (naturaleza y zona a nivel estudiante):** El `99.1%` de los registros observados en `2018-1` (`454` de `458` estudiantes) corresponde a colegios `NO OFICIAL` (privados), con media global de `274.52` en zona urbana (`393` estudiantes) y `205.57` en zona rural (`61` estudiantes). El sector `OFICIAL` solo aporta `4` estudiantes en zona urbana (media `190.25`) y `0` registros en zona rural (`celda vacía`). Por calendario académico, el grupo `NO OFICIAL` de Calendario B (`103` estudiantes en `3` colegios) registra la media más alta (`384.07`), frente a `227.47` en Calendario A (`305` estudiantes) y `249.78` en Calendario OTRO (`46` estudiantes).
+```{r}
+#| label: fig-medias-naturaleza-zona
+#| fig-cap: "Diagrama de medias e intervalos de confianza del 95% del Puntaje Global según naturaleza y zona del colegio (unidad: estudiante, n = 458)."
+#| fig-width: 6.5
+#| fig-height: 3.3
+
+# Resumimos primero los puntajes de los estudiantes de cada grupo para representar su promedio y el intervalo correspondiente.
+medias_nat_zona <- calcular_medias_ic(icfes_depurado, "grupo_colegio", "PUNT_GLOBAL")
+graficar_medias_ic(
+  medias_nat_zona,
+  titulo = "Diagrama de medias del Puntaje Global por naturaleza y zona (2018-1)",
+  subtitulo = "Punto rojo: media muestral | Barras azules: IC 95% | Sin registros en Oficial Rural",
+  eje_y = "Media del Puntaje Global"
+)
+```
+
+**Interpretación (naturaleza y zona a nivel estudiante):** El `99.1%` de los registros observados en `2018-1` (`454` de `458` estudiantes) corresponde a colegios `NO OFICIAL` (privados), con media global de `274.52` en zona urbana (`393` estudiantes) y `205.57` en zona rural (`61` estudiantes). El sector `OFICIAL` solo aporta `4` estudiantes en zona urbana (media `190.25`) y `0` registros en zona rural (`celda vacía`). El diagrama de medias confirma que `NO OFICIAL (URBANO)` (IC `95%` `[266.70, 282.35]`) se separa ampliamente sin traslape respecto a `NO OFICIAL (RURAL)` (`[195.60, 215.55]`) y `OFICIAL (URBANO)` (`[165.45, 215.05]`), mientras que estos dos últimos grupos se superponen por el tamaño muestral reducido del sector oficial. Por calendario académico, el grupo `NO OFICIAL` de Calendario B (`103` estudiantes en `3` colegios) registra la media más alta (`384.07`), frente a `227.47` en Calendario A (`305` estudiantes) y `249.78` en Calendario OTRO (`46` estudiantes).
 
 ### Comparación de naturaleza y zona a nivel municipio: ¿cambia la conclusión?
 
 ```{r}
 #| label: comp-naturaleza-zona-mpio
 
+# Primero obtenemos la media dentro de cada municipio y sector o zona. El resumen posterior da el mismo peso a cada media municipal.
 # 1. Promedios por municipio x naturaleza
 mpio_nat <- summarise(
   group_by(icfes_depurado, COLE_COD_MCPIO_UBICACION, COLE_MCPIO_UBICACION, COLE_NATURALEZA),
@@ -1428,6 +1543,7 @@ Evaluamos cómo varían el desempeño fiscal (`N = 127`) y los promedios educati
 #| label: comp-categorias-fiscales
 #| results: asis
 
+# Para calcular la brecha entre extremos, identificamos los grupos con la mayor y la menor mediana dentro de cada criterio.
 # 1. Comparación por Categoría Ley 617 en los 127 municipios y en los 10 con Saber 11
 grupos_ley617 <- group_by(base_integrada_2018, cat_ley617)
 resumen_ley617 <- summarise(
@@ -1530,6 +1646,7 @@ cat("\\endgroup\n")
 #| fig-width: 6.8
 #| fig-height: 4.1
 
+# 1. Preparamos una tabla por criterio con las mismas columnas de grupo y valor para poder reunirlas en panel_idf.
 df_idf_depto <- select(base_integrada_2018, valor = idf_2018, grupo = depto_dnp)
 df_idf_depto$criterio <- "1. Departamento"
 
@@ -1539,6 +1656,7 @@ df_idf_ley$criterio <- "2. Categoría Ley 617"
 df_idf_cap <- select(base_integrada_2018, valor = idf_2018, grupo = ciudad_capital)
 df_idf_cap$criterio <- "3. Ciudad Capital"
 
+# 2. Apilamos los criterios para dibujar un panel por clasificación. Un municipio puede aparecer en cada panel.
 panel_idf <- bind_rows(df_idf_depto, df_idf_ley, df_idf_cap)
 
 ggplot(panel_idf, aes(x = grupo, y = valor, fill = criterio)) +
@@ -1560,11 +1678,35 @@ ggplot(panel_idf, aes(x = grupo, y = valor, fill = criterio)) +
 ```
 
 ```{r}
+#| label: fig-medias-paralelos-idf
+#| fig-cap: "Diagramas de medias e intervalos de confianza del 95% del IDF 2018 por Departamento, Categoría Ley 617 y Ciudad Capital (unidad: municipio, N = 127)."
+#| fig-width: 6.8
+#| fig-height: 3.6
+
+# Calculamos el IDF medio de los municipios de cada grupo y reunimos los tres criterios para compararlos por panel.
+medias_idf_grupos <- bind_rows(
+  calcular_medias_ic(base_integrada_2018, "depto_dnp", "idf_2018", "1. Departamento"),
+  calcular_medias_ic(base_integrada_2018, "cat_ley617", "idf_2018", "2. Categoría Ley 617"),
+  calcular_medias_ic(base_integrada_2018, "ciudad_capital", "idf_2018", "3. Ciudad Capital")
+)
+
+graficar_medias_ic(
+  medias_idf_grupos,
+  titulo = "Diagrama de medias del IDF 2018 por grupos municipales (N = 127)",
+  subtitulo = "Punto rojo: media | Barras azules: IC 95% (Cat. 5 con n = 1 no tiene intervalo)",
+  eje_y = "Media del IDF 2018",
+  ancho_barra = 0.25,
+  facetas = TRUE
+)
+```
+
+```{r}
 #| label: fig-boxplots-paralelos-saber11
 #| fig-cap: "Diagramas de caja paralelos de la media municipal del Puntaje Global por Departamento, Categoría Ley 617 y Ciudad Capital (unidad: municipio, n = 10)."
 #| fig-width: 6.8
 #| fig-height: 4.1
 
+# Preparamos los tres criterios con municipios que tienen puntaje. Cada observación de las cajas representa una media municipal.
 df_s11_depto <- select(mcpios_saber11, valor = media_punt_global, grupo = depto_dnp)
 df_s11_depto$criterio <- "1. Departamento"
 
@@ -1594,10 +1736,33 @@ ggplot(panel_s11, aes(x = grupo, y = valor, fill = criterio)) +
   )
 ```
 
+```{r}
+#| label: fig-medias-paralelos-saber11
+#| fig-cap: "Diagramas de medias e intervalos de confianza del 95% de la media municipal del Puntaje Global por Departamento, Categoría Ley 617 y Ciudad Capital (unidad: municipio, n = 10)."
+#| fig-width: 6.8
+#| fig-height: 3.6
+
+# Calculamos la media de los promedios municipales por grupo. Un municipio con más estudiantes sigue aportando una sola observación.
+medias_s11_grupos <- bind_rows(
+  calcular_medias_ic(mcpios_saber11, "depto_dnp", "media_punt_global", "1. Departamento"),
+  calcular_medias_ic(mcpios_saber11, "cat_ley617", "media_punt_global", "2. Categoría Ley 617"),
+  calcular_medias_ic(mcpios_saber11, "ciudad_capital", "media_punt_global", "3. Ciudad Capital")
+)
+
+graficar_medias_ic(
+  medias_s11_grupos,
+  titulo = "Diagrama de medias de Saber 11 municipal por grupos (n = 10)",
+  subtitulo = "Punto rojo: media | Barras azules: IC 95%\nCat. 4 (n = 1) sin intervalo | Subgrupos con n = 2 usan gl = 1",
+  eje_y = "Media de Puntaje Global municipal",
+  ancho_barra = 0.25,
+  facetas = TRUE
+)
+```
+
 **Interpretación (categorías fiscales y capitales):**
 
-- **IDF 2018 (`N = 127`):** La **Categoría 1** de la Ley 617 (`4` municipios: Bucaramanga, Floridablanca, Barrancabermeja y Cúcuta) alcanza la mayor mediana (`80.06`, media `79.30`), frente a `66.99` en la **Categoría 6** (`116` municipios) y `62.58` en la **Categoría 5** (representada por un único municipio, Cimitarra; diferencia máxima entre extremos = `17.48` puntos). Las **Ciudades Capitales** (`Sí`, `n = 2`) superan en `10.21` puntos la mediana de las no capitales (`77.43` frente a `67.22`), mientras que entre departamentos la mediana fiscal es casi idéntica (`67.37` en Santander frente a `67.05` en Norte de Santander, brecha `0.31`).
-- **Saber 11 municipal (`n = 10`):** La mayor mediana corresponde a **Categoría 4** (`247.02`, un solo municipio: San Gil) y **Categoría 1** (`243.34`, `3` municipios), frente a `189.32` en **Categoría 6** (`4` municipios; diferencia entre extremos = `57.70` puntos). Entre **Ciudades Capitales** (`233.27`) y no capitales (`215.40`) hay `17.87` puntos de diferencia en mediana (aunque Floridablanca —no capital de Categoría 1— eleva el promedio no ponderado de las no capitales a `225.71`). Por departamento, en medianas municipales Norte de Santander (`226.22`, `n = 2`) supera levemente a Santander (`218.83`, `n = 8`, diferencia de `7.39` puntos), invirtiendo el orden de la media simple (`226.22` frente a `227.47`) e individual (`224.37` frente a `270.90`).
+- **IDF 2018 (`N = 127`):** La **Categoría 1** de la Ley 617 (`4` municipios: Bucaramanga, Floridablanca, Barrancabermeja y Cúcuta) alcanza la mayor mediana (`80.06`, media `79.30`), frente a `66.99` en la **Categoría 6** (`116` municipios) y `62.58` en la **Categoría 5** (representada por un único municipio, Cimitarra; diferencia máxima entre extremos = `17.48` puntos). Las **Ciudades Capitales** (`Sí`, `n = 2`) superan en `10.21` puntos la mediana de las no capitales (`77.43` frente a `67.22`), mientras que entre departamentos la mediana fiscal es casi idéntica (`67.37` en Santander frente a `67.05` en Norte de Santander, brecha `0.31`). El **diagrama de medias** respalda estos hallazgos: en **Departamento**, los IC `95%` de Santander (`[66.87, 69.75]`) y Norte de Santander (`[65.31, 68.98]`) se traslapan ampliamente (sin diferencia fiscal promedio); en **Categoría Ley 617**, las categorías `1` (`[74.84, 83.76]`) y `4` (`[70.05, 82.39]`) se separan sin traslape por encima de la categoría `6` (`[66.06, 68.27]`), mientras que `Categoría 2` (`n = 2`) y `Ciudad Capital = Sí` (`n = 2`) muestran intervalos amplios por tener solo un grado de libertad ($t_{0.975,1} = 12.71$).
+- **Saber 11 municipal (`n = 10`):** La mayor mediana corresponde a **Categoría 4** (`247.02`, un solo municipio: San Gil) y **Categoría 1** (`243.34`, `3` municipios), frente a `189.32` en **Categoría 6** (`4` municipios; diferencia entre extremos = `57.70` puntos). Entre **Ciudades Capitales** (`233.27`) y no capitales (`215.40`) hay `17.87` puntos de diferencia en mediana (aunque Floridablanca —no capital de Categoría 1— eleva el promedio no ponderado de las no capitales a `225.71`). Por departamento, en medianas municipales Norte de Santander (`226.22`, `n = 2`) supera levemente a Santander (`218.83`, `n = 8`, diferencia de `7.39` puntos), invirtiendo el orden de la media simple (`226.22` frente a `227.47`) e individual (`224.37` frente a `270.90`). Sin embargo, el **diagrama de medias** advierte que, a diferencia del IDF (`N = 127`), en Saber 11 (`n = 10`) **todos los intervalos de confianza al `95%` se traslapan ampliamente** entre sí (y alcanzan gran amplitud en subgrupos con $n = 2$ como `Categoría 2` y `Ciudad Capital = Sí`, mientras `Categoría 4` tiene $n = 1$), lo que confirma que las diferencias observadas en las cajas de Saber 11 no permiten inferir brechas poblacionales concluyentes entre categorías fiscales con una muestra municipal tan reducida.
 
 ---
 
@@ -1609,7 +1774,7 @@ Antes de calcular las correlaciones, conviene precisar una distinción metodoló
 
 * **Perspectiva simultánea o longitudinal (año contra año):** Comparar el IDF de cada vigencia con Saber 11 del mismo año (`2016` con `2016`, `2017` con `2017` y `2018` con `2018`) permitiría observar si ambos indicadores evolucionan en paralelo. Sin embargo, este informe trabaja exclusivamente con la ventana educativa asignada de **2018**, por lo que no mide cambios interanuales en los puntajes.
 
-* **Perspectiva de rezagos y año calendario (adopción de este estudio):** Dado que Saber 11 `2018-1` se aplicó en febrero de 2018, el **IDF 2017** representa la última vigencia fiscal completa previa al examen, mientras que el **IDF 2016** captura un rezago de dos años. Es plausible que las decisiones financieras tarden uno o dos años en madurar sobre el entorno escolar, por lo que exploramos descriptivamente ambas vigencias previas junto con el **IDF 2018** (mismo año calendario, aunque ejecutado en su mayor parte después de la prueba de febrero).
+* **Perspectiva de rezagos y año calendario (adopción de este estudio):** Dado que Saber 11 `2018-1` se aplicó en febrero de 2018, el **IDF 2017** representa la última vigencia fiscal completa previa al examen y el **IDF 2016** captura un rezago de dos años, permitiendo explorar si las decisiones financieras tardan uno o dos años en reflejarse en el entorno escolar. También se incluye el **IDF 2018** como referencia del mismo año calendario, aunque importa tener en cuenta que la mayor parte de su ejecución presupuestal ocurrió después de la prueba de febrero (por lo que no antecede temporalmente al examen).
 
 ## Evolución del IDF entre 2016 y 2018 en Santander y Norte de Santander (`N = 127`)
 
@@ -1618,6 +1783,7 @@ Aprovechando que la información fiscal del DNP sí cubre la totalidad de los `1
 ```{r}
 #| label: evolucion-idf-2016-2018
 
+# El cambio de cada municipio se mide en puntos del IDF entre la primera y la última vigencia. Después lo resumimos por departamento.
 # 1. Calcular el cambio acumulado entre 2016 y 2018 para los 127 municipios
 base_integrada_2018$cambio_idf <-
   base_integrada_2018$idf_2018 - base_integrada_2018$idf_2016
@@ -1680,6 +1846,7 @@ kable(
 #| fig-width: 6.5
 #| fig-height: 3.6
 
+# La referencia en cero separa los municipios cuyo IDF aumentó de aquellos cuyo IDF disminuyó.
 ggplot(
   base_integrada_2018,
   aes(x = depto_dnp, y = cambio_idf, fill = depto_dnp)
@@ -1697,6 +1864,25 @@ ggplot(
   theme_minimal() +
   theme(legend.position = "none")
 ```
+
+```{r}
+#| label: fig-medias-evolucion-idf-deptos
+#| fig-cap: "Diagrama de medias e intervalos de confianza del 95% del cambio acumulado del IDF (2018 menos 2016) por departamento (unidad: municipio, N = 127)."
+#| fig-width: 6.5
+#| fig-height: 3.2
+
+# Promediamos los cambios municipales dentro de cada departamento para resumir la evolución entre las dos vigencias.
+medias_cambio_idf <- calcular_medias_ic(base_integrada_2018, "depto_dnp", "cambio_idf")
+graficar_medias_ic(
+  medias_cambio_idf,
+  titulo = "Diagrama de medias del cambio en IDF (2016-2018) por departamento",
+  subtitulo = "Punto rojo: media muestral | Barras azules: IC 95% | Línea punteada: sin cambio (0)",
+  eje_y = "Cambio medio (IDF 2018 - IDF 2016)",
+  linea_cero = TRUE
+)
+```
+
+**Interpretación (evolución 2016–2018 por departamento):** El diagrama de medias confirma que en **Norte de Santander** (`+2.72`; IC `95%` `[1.41, 4.04]`) el intervalo completo se ubica por encima de cero, evidenciando una mejora fiscal promedio consistente en el trienio. En **Santander** (`+0.96`; IC `95%` `[-0.03, 1.94]`), el intervalo roza el cero y se traslapa parcialmente con el de Norte de Santander, reflejando un avance promedio menor y más heterogéneo.
 
 ## Relación entre Saber 11 (2018) e IDF (2016, 2017 y 2018) en los n = 10 municipios
 
@@ -1726,6 +1912,7 @@ $$r_w = \frac{\sum_{i=1}^{n} w_i (x_i - \bar{x}_w)(y_i - \bar{y}_w)}{\sqrt{\sum_
 ```{r}
 #| label: correlaciones-saber11-idf
 
+# Conservamos los mismos municipios en las tres vigencias. En el cálculo ponderado, el peso corresponde al número de estudiantes evaluados.
 # Filtrar los 10 municipios completos
 datos_10 <- filter(base_integrada_2018, tiene_saber11 == TRUE)
 
@@ -1790,6 +1977,7 @@ kable(
 #| fig-width: 6.8
 #| fig-height: 7.5
 
+# Cada panel cruza el IDF de una vigencia con el mismo puntaje educativo de 2018. El tamaño del punto indica el número de estudiantes.
 # Preparar tabla larga para graficar las tres vigencias con la misma escala
 disp_2016 <- select(
   datos_10, mcpio_dnp, cat_ley617, n_estudiantes, media_punt_global, idf_valor = idf_2016
@@ -1840,6 +2028,7 @@ Para verificar si algún indicador financiero específico o área evaluada expli
 ```{r}
 #| label: correlaciones-componentes-idf
 
+# 1. Seleccionamos los componentes fiscales para compararlos, uno por uno, con el puntaje global municipal.
 componentes <- c(
   "autofin_func", "resp_deuda", "dep_transf",
   "gen_rec_propios", "mag_inversion", "cap_ahorro"
@@ -1853,6 +2042,7 @@ nombres_comp <- c(
   "6/ Capacidad de ahorro (mayor mejor)"
 )
 
+# 2. Calculamos las asociaciones dando el mismo peso a cada municipio y luego ponderando por estudiantes. Spearman compara los rangos.
 r_comp_simple <- numeric(length(componentes))
 r_comp_pond <- numeric(length(componentes))
 rho_comp <- numeric(length(componentes))
@@ -1890,6 +2080,7 @@ kable(
 #| label: correlaciones-matriz-areas
 #| results: asis
 
+# Las filas representan indicadores fiscales y las columnas resultados educativos. Cada celda corresponde a una pareja de variables.
 vars_fiscales <- c(
   "idf_2018", "idf_2017", "idf_2016",
   "autofin_func", "resp_deuda", "dep_transf",
@@ -1932,6 +2123,7 @@ cat("\\endgroup\n")
 #| fig-width: 7.2
 #| fig-height: 4.5
 
+# Una fila por celda permite usar el indicador y el área como ejes y representar la correlación mediante el color.
 # Convertir ambas matrices a formato largo para graficar el mapa de calor en ggplot2
 df_p <- as.data.frame(as.table(mat_pearson), stringsAsFactors = FALSE)
 names(df_p) <- c("Fiscal", "Area", "Correlacion")
@@ -1978,6 +2170,7 @@ Dado que en los `10` municipios observados existen tamaños muy desiguales (desd
 ```{r}
 #| label: sensibilidad-correlaciones
 
+# Comparamos escenarios con la misma medida de asociación para ver cuánto cambia el resultado al modificar la selección o la depuración.
 # Escenario A: municipios con al menos 10 estudiantes (excluye Galán, n = 9)
 datos_n10 <- filter(datos_10, n_estudiantes >= 10)
 
@@ -2021,6 +2214,7 @@ r_tramo_central <- round(
   3
 )
 m_global_ind <- mean(icfes_depurado$PUNT_GLOBAL)
+# Comparamos la variación entre medias municipales con la variación total de los puntajes individuales para calcular eta cuadrado.
 ss_total <- sum((icfes_depurado$PUNT_GLOBAL - m_global_ind)^2)
 ss_entre <- sum(datos_10$n_estudiantes * (datos_10$media_punt_global - m_global_ind)^2)
 eta2_pct <- round(100 * ss_entre / ss_total, 1)
@@ -2112,7 +2306,7 @@ kable(
 
 * **Componentes del IDF (2018), áreas de Saber 11 y sensibilidad:** En la metodología tradicional del DNP, valores más bajos en *1/ Autofinanciación de funcionamiento* ($r = -0.575$, $\rho = -0.794$), *2/ Magnitud del servicio de la deuda* y *3/ Dependencia de transferencias* ($r = -0.478$, $\rho = -0.394$) representan mejor gestión fiscal; por ello, las correlaciones negativas de `1/` y `3/` van en la misma dirección favorable que el IDF global, al igual que *4/ Generación de recursos propios* ($r = 0.575$, $\rho = 0.770$) y *6/ Capacidad de ahorro* ($r = 0.719$, $r_w = 0.785$, $\rho = 0.782$). En contraste, *2/ Servicio de la deuda* arroja correlación positiva ($r = 0.321$, $\rho = 0.505$) —opuesta a su sentido teórico de «menor es mejor»— porque Betulia y Galán registran deuda `0%` (junto con puntajes bajos) mientras Bucaramanga (`10.83%`) y Pamplona (`11.40%`) sí usan crédito; y *5/ Magnitud de la inversión* también va en sentido inverso ($r = -0.528$, $\rho = -0.733$). Al desagregar por las cinco áreas en el mapa de calor, dentro de `2018` la asociación de Pearson es más marcada con *Ciencias Naturales* ($r = 0.680$), *Inglés* ($r = 0.670$) y *Matemáticas* ($r = 0.666$), destacando *Capacidad de ahorro* con *Inglés* ($r = 0.774$). Finalmente, las correlaciones conservan signo positivo al retirar los `3` colegios de Calendario B de Floridablanca ($r = 0.623$, $r_w = 0.728$ en `2018`), pero suben hasta $r = 0.874$ y $r_w = 0.895$ al excluir municipios con menos de `15` estudiantes (`n = 7`), confirmando alta sensibilidad al tamaño muestral.
 
-# Discusión crítica, limitaciones y conclusiones
+# Discusión crítica y conclusiones
 
 ## Fragilidad ante puntos influyentes y comportamiento de suavizadores
 
@@ -2121,6 +2315,7 @@ Para cumplir con la evaluación crítica de la tendencia bivariada, verificamos 
 ```{r}
 #| label: sensibilidad-floridablanca
 
+# Al retirar Floridablanca y repetir los cálculos, medimos cuánto influye ese municipio en la asociación observada.
 # Evaluar correlación excluyendo Floridablanca (68276) para medir su influencia
 sin_florida <- filter(datos_10, codigo_dane != "68276")
 
@@ -2171,6 +2366,7 @@ kable(
 #| fig-width: 6.5
 #| fig-height: 3.9
 
+# La recta resume una tendencia lineal. LOESS ajusta curvas locales: span = 0.9 usa aproximadamente el 90 % de los municipios en cada ajuste.
 ggplot(datos_10, aes(x = idf_2018, y = media_punt_global)) +
   geom_smooth(method = "lm", se = FALSE, color = "#BE263A", linetype = "dashed", linewidth = 0.8) +
   geom_smooth(method = "loess", se = FALSE, span = 0.9, color = "#003478", linewidth = 0.9) +
@@ -2202,15 +2398,19 @@ El suavizador local (`LOESS`, sin ponderar y con parámetro de suavizado `span =
 
 4. **Correlación frente a causalidad:** Obtener correlaciones positivas tanto con las vigencias previas (`2016`, $r = 0.652$; `2017`, $r = 0.631$) como con el año calendario `2018` ($r = 0.648$, ejecutado mayormente después del examen de febrero) no demuestra causalidad. No existen puntajes de `2016` y `2017` para medir evolución educativa; el IDF no mide gasto directo en calidad escolar; el `99.1%` de los estudiantes evaluados asiste a colegios privados no financiados por el presupuesto municipal; y *Magnitud de la inversión* se correlaciona negativamente con los puntajes ($r = -0.528$).
 
-## Limitaciones del estudio y conclusiones
+## Conclusiones
 
-1. **Limitación por cobertura parcial y sesgo de selección:** Saber 11 figura únicamente en el periodo `2018-1` (febrero de 2018) y en `10` de los `127` municipios de ambos departamentos. Dado que esos `10` municipios registran un IDF 2018 medio (`74.88`) superior en `7.53` puntos al de los `117` municipios sin datos educativos (`67.35`), los hallazgos educativos no son extrapolables al total de Santander y Norte de Santander. Como se comprobó en la auditoría de cobertura, la base `icfes.RData` suministrada para el curso (equivalente al conjunto público [*«Resultados únicos Saber 11» en Datos Abiertos*](https://www.datos.gov.co/Educaci-n/Resultados-nicos-Saber-11/kgxf-xxbe/about_data)) no incluye el periodo `2018-2` (`20182`/`20184`), dejando sin datos a los municipios donde predomina el Calendario A.
+### Puntaje global en colegios no oficiales y oficiales
 
-2. **Limitación por composición institucional:** El `99.1%` de los `458` estudiantes únicos (`454`) pertenece a colegios `NO OFICIAL` (`393` urbanos y `61` rurales) y solo `4` al sector `OFICIAL` (`0` en zona rural), por lo que el estudio no describe el desempeño de la educación pública ni del sector rural oficial.
+Tras eliminar los duplicados, los 454 estudiantes de colegios no oficiales obtuvieron un puntaje global promedio de **265,26**, frente a **190,25** entre los cuatro estudiantes de colegios oficiales. En el grupo observado, la diferencia fue de **75,01 puntos** a favor de los colegios no oficiales. La escasa representación del sector oficial impide generalizar esta comparación a los dos departamentos.
 
-3. **Balance de la asociación descriptiva:** Dentro del subconjunto observado (`n = 10`), el IDF y el promedio municipal de Puntaje Global presentan una asociación lineal positiva moderada sin ponderar ($r = 0.652$ en 2016, $r = 0.631$ en 2017 y $r = 0.648$ en 2018) y mayor al ponderar por estudiantes ($r_w = 0.654$, $0.659$ y $0.814$, respectivamente). La asociación conserva signo positivo al retirar a Floridablanca ($r = 0.588$ y $r_w = 0.775$ en 2018) o al excluir sus tres colegios de Calendario B ($r = 0.623$ y $r_w = 0.728$ en 2018), pero oscila ampliamente según los municipios incluidos (desde $r = 0.588$ sin Floridablanca hasta $r = 0.874$ y $r_w = 0.895$ en 2018 al excluir municipios con menos de `15` estudiantes), reflejando alta sensibilidad con apenas `10` municipios.
+**Las 114 filas duplicadas correspondían a estudiantes de colegios no oficiales y ninguna a estudiantes de colegios oficiales.**
 
-4. **Alcance final del ejercicio:** Los resultados deben leerse estrictamente como asociaciones descriptivas y exploratorias en el subconjunto observado: no constituyen evidencia de causalidad del desempeño fiscal sobre el rendimiento académico. Una hipótesis plausible —no comprobada con estos datos— es que ambos indicadores compartan un contexto urbano y socioeconómico común en los municipios evaluados.
+### Asociación entre el desempeño fiscal y el puntaje municipal
+
+En los diez municipios analizados, un mejor desempeño fiscal tendió a coincidir con un mayor puntaje promedio en Saber 11. Queda abierta la pregunta de si los estudiantes obtienen mejores resultados cuando reciben más inversión educativa. Para explorarla necesitaríamos conocer el gasto en educación por estudiante antes del examen. También tendríamos que considerar a qué colegios llegaron esos recursos, pues `454` de los `458` estudiantes observados pertenecían al sector no oficial.
+
+La asociación conservó su dirección positiva en los escenarios examinados, aunque su magnitud cambió al ponderar por estudiantes o excluir municipios, lo que refleja sensibilidad al contar con apenas diez territorios. Por ello, los resultados deben leerse estrictamente como asociaciones descriptivas y exploratorias y no constituyen evidencia de causalidad del desempeño fiscal sobre el rendimiento académico; una hipótesis plausible —no comprobada con estos datos— es que ambos indicadores compartan un contexto urbano y socioeconómico común en los municipios evaluados.
 
 ## Referencias
 
@@ -2268,6 +2468,7 @@ El suavizador local (`LOESS`, sin ponderar y con parámetro de suavizado `span =
 ¿En qué la usó? 
 ¿qué cambió usted? y ¿qué aprendió?
 1–2 prompts clave (máx 6 líneas)
+
 ## Anexo SessionInfo
 
 **Positron: Versión 2026.11.1**
@@ -2276,5 +2477,6 @@ El suavizador local (`LOESS`, sin ponderar y con parámetro de suavizado `span =
 
 ```{r}
 #| label: session-info
+# Registramos la versión de R y los paquetes de esta compilación para que otro integrante pueda reproducir el entorno.
 sessionInfo()
 ```
